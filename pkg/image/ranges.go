@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"sync"
 	"time"
 )
 
@@ -22,6 +23,7 @@ type chunk struct {
 type rangeReader struct {
 	ctx    context.Context
 	cancel context.CancelCauseFunc
+	wg     sync.WaitGroup  // the goroutines of the download
 	order  chan chan chunk // the pending chunks in order
 	cur    []byte
 	err    error
@@ -38,7 +40,7 @@ func newRangeReader(ctx context.Context, url, etag string, size int64, n int) *r
 	ctx, cancel := context.WithCancelCause(ctx)
 	r := &rangeReader{ctx: ctx, cancel: cancel, order: make(chan chan chunk, n-1), size: size}
 	step, backoff := rangeChunkSize, retryBackoffBase
-	go func() {
+	r.wg.Go(func() {
 		defer close(r.order)
 		for off := int64(0); off < size; off += step {
 			result := make(chan chunk, 1)
@@ -48,15 +50,15 @@ func newRangeReader(ctx context.Context, url, etag string, size int64, n int) *r
 				return
 			}
 			end := min(off+step, size) - 1
-			go func() {
+			r.wg.Go(func() {
 				c := fetchRange(ctx, url, etag, off, end, size, backoff)
 				if c.err != nil {
 					cancel(c.err) // only the first cause is kept
 				}
 				result <- c
-			}()
+			})
 		}
-	}()
+	})
 	return r
 }
 
@@ -115,7 +117,9 @@ func (r *rangeReader) Read(p []byte) (int, error) {
 	return n, nil
 }
 
+// Close cancels the download and waits until its goroutines have stopped.
 func (r *rangeReader) Close() error {
 	r.cancel(nil)
+	r.wg.Wait()
 	return nil
 }

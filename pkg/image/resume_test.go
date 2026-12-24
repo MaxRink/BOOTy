@@ -204,6 +204,30 @@ func TestRangeReaderCloseStopsWorkers(t *testing.T) {
 	}
 }
 
+// TestRangeReaderCloseWaitsForWorkers: no request is running when Close
+// returns, also when the transport is slow to react to the cancellation.
+func TestRangeReaderCloseWaitsForWorkers(t *testing.T) {
+	origClient, origChunk := imageHTTPClient, rangeChunkSize
+	rangeChunkSize = 1 << 10
+	t.Cleanup(func() { imageHTTPClient, rangeChunkSize = origClient, origChunk })
+	var running atomic.Int32
+	started := make(chan struct{}, 4)
+	imageHTTPClient = &http.Client{Transport: roundTripFunc(func(req *http.Request) (*http.Response, error) {
+		running.Add(1)
+		defer running.Add(-1)
+		started <- struct{}{}
+		<-req.Context().Done()
+		time.Sleep(50 * time.Millisecond)
+		return nil, req.Context().Err()
+	})}
+	r := newRangeReader(t.Context(), "http://image.invalid/image.raw", `"v1"`, 4*rangeChunkSize, 2)
+	<-started
+	_ = r.Close()
+	if n := running.Load(); n != 0 {
+		t.Fatalf("%d requests still running after Close", n)
+	}
+}
+
 // TestFetchRangeEmptyBody: an empty 206 body is a short range, not the end
 // of the image; readers above take a plain io.EOF as the end.
 func TestFetchRangeEmptyBody(t *testing.T) {
