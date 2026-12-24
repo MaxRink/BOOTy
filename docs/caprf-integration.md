@@ -103,9 +103,11 @@ Wipe and disk rules are in [Disk handling](disk.md).
 
 ## Callbacks
 
-BOOTy sends each callback as an HTTP `POST` with a `text/plain` body. It
-tries a callback up to 3 times, with a 1 second and a 2 second pause. If a
-URL is empty, BOOTy skips the callback.
+BOOTy sends each callback as an HTTP `POST` with a `text/plain` body. The
+body is valid UTF-8 without NUL: BOOTy replaces each run of invalid bytes
+and each NUL with U+FFFD, and cuts command output in a message on a rune
+boundary. BOOTy tries a callback up to 3 times, with a 1 second and a 2
+second pause. If a URL is empty, BOOTy skips the callback.
 
 | Variable | When BOOTy calls it | Body |
 |----------|---------------------|------|

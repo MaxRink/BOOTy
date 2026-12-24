@@ -517,6 +517,28 @@ func TestParsePartitionsInvalidJSON(t *testing.T) {
 	}
 }
 
+// Diagnostic output in an error reaches CAPRF, so its cut must not split a rune.
+func TestDiagnosticOutputCutKeepsRunes(t *testing.T) {
+	out := []byte(strings.Repeat("a", 511) + "é")
+	cmd := newMockCommander()
+	cmd.setResult("sfdisk --json", out, nil)
+	_, parseErr := NewManager(cmd).ParsePartitions(context.Background(), "/dev/sda")
+	chrootErr := formatChrootSyscallError("/newroot", "/bin/sh", out, errors.New("exit status 1"))
+	cut := strings.Repeat("a", 509) + "...]"
+
+	for name, tc := range map[string]struct {
+		err  error
+		want string
+	}{
+		"ParsePartitions":          {err: parseErr, want: "[raw: " + cut},
+		"formatChrootSyscallError": {err: chrootErr, want: "[output: " + cut},
+	} {
+		if tc.err == nil || !strings.HasSuffix(tc.err.Error(), tc.want) {
+			t.Errorf("%s error = %v, want suffix %q", name, tc.err, tc.want)
+		}
+	}
+}
+
 func TestParsePartitionsWithGPTWarningPrefix(t *testing.T) {
 	cmd := newMockCommander()
 	mgr := NewManager(cmd)

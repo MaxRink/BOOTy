@@ -12,6 +12,8 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+
+	"github.com/telekom/t-caas-go-library/pkg/redact"
 )
 
 // legacyMellanoxNumVFs is the NUM_OF_VFS value the CAPRF legacy provisioner
@@ -122,9 +124,5 @@ func readSysfsValue(dir, name string) string {
 }
 
 func truncateOutput(out []byte) string {
-	s := strings.TrimSpace(string(out))
-	if len(s) > mstconfigOutputLimit {
-		return s[:mstconfigOutputLimit] + "..."
-	}
-	return s
+	return redact.Truncate(strings.TrimSpace(string(out)), mstconfigOutputLimit)
 }

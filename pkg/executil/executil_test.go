@@ -7,6 +7,7 @@ import (
 	"os/exec"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestExecCommanderSuccess(t *testing.T) {
@@ -69,6 +70,33 @@ func TestExecCommanderSanitizesNewlines(t *testing.T) {
 	}
 	if !strings.Contains(errStr, "line1 line2 line3") {
 		t.Fatalf("newlines should be replaced with spaces, got: %s", errStr)
+	}
+}
+
+func TestExecCommanderOutputInErrorIsValidUTF8(t *testing.T) {
+	tests := []struct {
+		name   string
+		output string
+		want   string
+	}{
+		{
+			name:   "rune split at the limit",
+			output: strings.Repeat("a", maxOutputLen-1) + "é",
+			want:   "[output: " + strings.Repeat("a", maxOutputLen-3) + "...]",
+		},
+		{name: "raw invalid bytes", output: "bad \xff\xfe end", want: "[output: bad \uFFFD end]"},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			cmd := &ExecCommander{}
+			_, err := cmd.Run(context.Background(), "sh", "-c", `printf '%s' "$1"; exit 1`, "sh", tc.output)
+			if err == nil {
+				t.Fatal("expected error")
+			}
+			if !utf8.ValidString(err.Error()) || !strings.HasSuffix(err.Error(), tc.want) {
+				t.Fatalf("error = %q, want valid UTF-8 ending in %q", err, tc.want)
+			}
+		})
 	}
 }
 

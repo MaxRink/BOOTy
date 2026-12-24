@@ -1065,10 +1065,17 @@ func (c *Client) requireSecureEndpoint(rawURL, purpose string) error {
 	return fmt.Errorf("%w: %s requires HTTPS, got %s", errInsecureTransport, purpose, redacted)
 }
 
+// callbackText makes body valid UTF-8 without NUL: CAPRF answers a text
+// callback that is not valid UTF-8 or holds NUL with 400 and drops it. Each
+// run of invalid bytes and each NUL becomes U+FFFD.
+func callbackText(body string) string {
+	return strings.ReplaceAll(strings.ToValidUTF8(body, "\uFFFD"), "\x00", "\uFFFD")
+}
+
 func (c *Client) doPost(ctx context.Context, url, body string) error {
 	redacted := redactedURL(url)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url,
-		strings.NewReader(body))
+		strings.NewReader(callbackText(body)))
 	if err != nil {
 		return fmt.Errorf("create request %s: %w", redacted, redactedURLError(url, err))
 	}

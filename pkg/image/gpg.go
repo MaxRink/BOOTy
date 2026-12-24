@@ -9,6 +9,8 @@ import (
 	"os"
 	"strings"
 
+	"github.com/telekom/t-caas-go-library/pkg/redact"
+
 	exec "github.com/telekom/BOOTy/pkg/executil"
 	"github.com/telekom/BOOTy/pkg/network"
 )
@@ -114,10 +116,7 @@ func runGPGVerifyStream(ctx context.Context, keyring, sigFile string, data io.Re
 		cmd.Stdin = data
 		out, err := cmd.CombinedOutput()
 		if err != nil {
-			output := strings.ReplaceAll(strings.TrimSpace(string(out)), "\n", " | ")
-			if len(output) > 256 {
-				output = output[:256] + "..."
-			}
+			output := redact.Truncate(strings.ReplaceAll(strings.TrimSpace(string(out)), "\n", " | "), 256)
 			return fmt.Errorf("gpgv verification failed: %w (output: %s)", err, output)
 		}
 		slog.Info("GPG signature verified successfully (gpgv)")
@@ -131,10 +130,7 @@ func runGPGVerifyStream(ctx context.Context, keyring, sigFile string, data io.Re
 		cmd.Stdin = data
 		out, err := cmd.CombinedOutput()
 		if err != nil {
-			output := strings.ReplaceAll(strings.TrimSpace(string(out)), "\n", " | ")
-			if len(output) > 256 {
-				output = output[:256] + "..."
-			}
+			output := redact.Truncate(strings.ReplaceAll(strings.TrimSpace(string(out)), "\n", " | "), 256)
 			return fmt.Errorf("gpg signature verification failed: %w (output: %s)", err, output)
 		}
 		slog.Info("GPG signature verified successfully (gpg)")

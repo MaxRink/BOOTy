@@ -47,6 +47,17 @@ func TestDefaultRunStreamingCommandDropsOverlongLines(t *testing.T) {
 	}
 }
 
+// A cut line is logged and shipped to CAPRF, so the cut must not split a rune.
+func TestStreamLinesCutKeepsRunes(t *testing.T) {
+	long := strings.Repeat("a", maxCutLineLog-1) + "é" + strings.Repeat("b", maxCommandOutputLine)
+	var lines []string
+	streamLines(strings.NewReader(long+"\nafter\n"), func(line string) { lines = append(lines, line) })
+	want := []string{strings.Repeat("a", maxCutLineLog-3) + "... [line cut]", "after"}
+	if !reflect.DeepEqual(lines, want) {
+		t.Fatalf("lines = %.40q..., want the cut line ending in %q and then %q", lines, "... [line cut]", "after")
+	}
+}
+
 // A background child that keeps stdout open must not block the step after
 // the script itself exited.
 func TestDefaultRunStreamingCommandDoesNotWaitForBackgroundChildren(t *testing.T) {

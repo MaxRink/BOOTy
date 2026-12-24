@@ -22,6 +22,8 @@ import (
 	"syscall"
 	"unicode"
 
+	"github.com/telekom/t-caas-go-library/pkg/redact"
+
 	"github.com/telekom/BOOTy/pkg/config"
 	"github.com/telekom/BOOTy/pkg/disk"
 	exec "github.com/telekom/BOOTy/pkg/executil"
@@ -1884,11 +1886,7 @@ func formatMstconfigError(devPath string, out []byte, err error) string {
 }
 
 func compactMstconfigOutput(out []byte) string {
-	output := strings.Join(strings.Fields(string(out)), " ")
-	if len(output) > mstconfigOutputLimit {
-		output = output[:mstconfigOutputLimit] + "...(truncated)"
-	}
-	return output
+	return redact.Truncate(strings.Join(strings.Fields(string(out)), " "), mstconfigOutputLimit)
 }
 
 // isSafeDeviceName validates that a device name contains only safe characters

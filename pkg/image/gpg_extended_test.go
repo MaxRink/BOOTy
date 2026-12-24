@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 	"testing"
+	"unicode/utf8"
 )
 
 func TestVerifyGPGSignature_OCI_URL(t *testing.T) {
@@ -209,6 +210,25 @@ func TestRunGPGVerifyStream_WithInvalidBinary(t *testing.T) {
 	err := runGPGVerifyStream(context.Background(), "/nonexistent/key", "/nonexistent/sig", strings.NewReader("data"))
 	if err == nil {
 		t.Error("expected error from failing gpgv")
+	}
+}
+
+func TestRunGPGVerifyStream_OutputInErrorIsValidUTF8(t *testing.T) {
+	for _, tool := range []string{"gpgv", "gpg"} {
+		t.Run(tool, func(t *testing.T) {
+			binDir := t.TempDir()
+			script := "#!/bin/sh\nprintf '%s' '" + strings.Repeat("a", 255) + "é'\nexit 1\n"
+			if err := os.WriteFile(filepath.Join(binDir, tool), []byte(script), 0o755); err != nil {
+				t.Fatal(err)
+			}
+			t.Setenv("PATH", binDir)
+
+			err := runGPGVerifyStream(context.Background(), "/keys/k.gpg", "/img.sig", strings.NewReader("data"))
+			want := "(output: " + strings.Repeat("a", 253) + "...)"
+			if err == nil || !utf8.ValidString(err.Error()) || !strings.HasSuffix(err.Error(), want) {
+				t.Fatalf("error = %q, want valid UTF-8 ending in %q", err, want)
+			}
+		})
 	}
 }
 

@@ -23,6 +23,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/telekom/t-caas-go-library/pkg/redact"
+
 	"github.com/telekom/BOOTy/pkg/executil"
 )
 
@@ -1023,10 +1025,7 @@ func (m *Manager) ParsePartitions(ctx context.Context, disk string) ([]Partition
 
 	var result sfdiskOutput
 	if err := json.Unmarshal(jsonBytes, &result); err != nil {
-		raw := strings.Join(strings.Fields(string(out)), " ")
-		if len(raw) > 512 {
-			raw = raw[:512] + "...(truncated)"
-		}
+		raw := redact.Truncate(strings.Join(strings.Fields(string(out)), " "), 512)
 		return nil, fmt.Errorf("parsing sfdisk output: %w [raw: %s]", err, raw)
 	}
 	return result.PartitionTable.Partitions, nil
@@ -1699,10 +1698,7 @@ func runChrootSyscallExec(ctx context.Context, root, shell, command string) ([]b
 }
 
 func formatChrootSyscallError(root, shell string, out []byte, err error) error {
-	raw := strings.TrimSpace(string(out))
-	if len(raw) > 512 {
-		raw = raw[:512] + "...(truncated)"
-	}
+	raw := redact.Truncate(strings.TrimSpace(string(out)), 512)
 	raw = strings.NewReplacer("\n", " ", "\r", " ").Replace(raw)
 	if raw != "" {
 		return fmt.Errorf("chroot syscall %s in %s: %w [output: %s]", shell, root, err, raw)

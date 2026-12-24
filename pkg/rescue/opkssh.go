@@ -18,6 +18,7 @@ import (
 	"github.com/openpubkey/openpubkey/providers"
 	"github.com/openpubkey/openpubkey/verifier"
 	"github.com/openpubkey/opkssh/sshcert"
+	"github.com/telekom/t-caas-go-library/pkg/redact"
 	"golang.org/x/crypto/ssh"
 
 	"github.com/telekom/BOOTy/pkg/network"
@@ -302,10 +303,7 @@ var jwtPattern = regexp.MustCompile(`eyJ[A-Za-z0-9_-]*\.[A-Za-z0-9_.-]*`)
 // refusalReason is the log reason of a refused login, without any token and
 // with a hint when the clock was not synced.
 func refusalReason(err error) string {
-	reason := jwtPattern.ReplaceAllString(err.Error(), "<token>")
-	if len(reason) > 300 {
-		reason = reason[:300] + "..."
-	}
+	reason := redact.Truncate(jwtPattern.ReplaceAllString(err.Error(), "<token>"), 300)
 	if !timesync.Synced() {
 		reason += " (the clock was not synced, the token times are checked against the RTC; see TIME_SYNC)"
 	}

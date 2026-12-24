@@ -13,6 +13,8 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/telekom/t-caas-go-library/pkg/redact"
+
 	"github.com/telekom/BOOTy/pkg/executil"
 )
 
@@ -41,7 +43,7 @@ func streamLines(r io.Reader, onLine func(string)) {
 		line, err := reader.ReadSlice('\n')
 		switch {
 		case errors.Is(err, bufio.ErrBufferFull):
-			onLine(string(line[:min(len(line), maxCutLineLog)]) + " [line cut]")
+			onLine(redact.Truncate(string(line), maxCutLineLog) + " [line cut]")
 			for errors.Is(err, bufio.ErrBufferFull) {
 				_, err = reader.ReadSlice('\n')
 			}

@@ -777,11 +777,25 @@ func TestFormatMstconfigErrorCompactsOutput(t *testing.T) {
 	if strings.Contains(got, "\n") || strings.Contains(got, "\t") {
 		t.Fatalf("error output was not normalized: %q", got)
 	}
-	if !strings.Contains(got, "...(truncated)") {
+	if !strings.HasSuffix(got, "...]") {
 		t.Fatalf("error output was not truncated: %q", got)
 	}
 	if !strings.Contains(got, "exit status 1") {
 		t.Fatalf("error is missing command failure: %q", got)
+	}
+}
+
+// A cut must not split a rune: the text reaches CAPRF as a step failure.
+func TestMstconfigOutputCutKeepsRunes(t *testing.T) {
+	out := []byte(strings.Repeat("a", mstconfigOutputLimit-1) + "é")
+	want := strings.Repeat("a", mstconfigOutputLimit-3) + "..."
+	for name, cut := range map[string]func([]byte) string{
+		"truncateOutput":         truncateOutput,
+		"compactMstconfigOutput": compactMstconfigOutput,
+	} {
+		if got := cut(out); got != want {
+			t.Errorf("%s() = %q, want %q", name, got, want)
+		}
 	}
 }
 

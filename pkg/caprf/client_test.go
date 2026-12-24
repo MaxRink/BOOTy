@@ -17,6 +17,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"unicode/utf8"
 
 	"github.com/telekom/BOOTy/pkg/config"
 	"github.com/telekom/BOOTy/pkg/crash"
@@ -787,6 +788,63 @@ func TestClientShipDebug(t *testing.T) {
 	}
 	if ts.debugs[0] != "Bearer debug-token" {
 		t.Fatalf("expected auth header, got %s", ts.debugs[0])
+	}
+}
+
+// CAPRF answers a text callback that is not valid UTF-8 or holds NUL with 400.
+func TestTextCallbacksPostValidUTF8WithoutNUL(t *testing.T) {
+	cut := strings.Repeat("a", 255)
+	tests := []struct {
+		name string
+		text string
+		want string
+	}{
+		{name: "rune split at a byte cut", text: cut + "é"[:1], want: cut + "\uFFFD"},
+		{name: "raw invalid bytes", text: "mlxconfig \xff\xfe failed", want: "mlxconfig \uFFFD failed"},
+		{name: "NUL", text: "dev\x00sda", want: "dev\uFFFDsda"},
+		{name: "valid text unchanged", text: "step failed: é ✓", want: "step failed: é ✓"},
+	}
+	routes := []struct {
+		name string
+		send func(*Client, string) error
+	}{
+		{name: "status", send: func(c *Client, s string) error {
+			return c.ReportStatus(context.Background(), config.StatusError, s)
+		}},
+		{name: "log", send: func(c *Client, s string) error { return c.ShipLog(context.Background(), s) }},
+		{name: "debug", send: func(c *Client, s string) error { return c.ShipDebug(context.Background(), s) }},
+	}
+	for _, tc := range tests {
+		for _, route := range routes {
+			t.Run(tc.name+"/"+route.name, func(t *testing.T) {
+				posted := make(chan [2]string, 1)
+				srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+					body, _ := io.ReadAll(r.Body)
+					posted <- [2]string{r.Header.Get("Content-Type"), string(body)}
+				}))
+				defer srv.Close()
+
+				client := mustClient(NewFromConfig(&config.MachineConfig{Transport: config.TransportConfig{
+					ErrorURL: srv.URL + "/status/error",
+					LogURL:   srv.URL + "/log",
+					DebugURL: srv.URL + "/debug",
+				}}))
+				if err := route.send(client, tc.text); err != nil {
+					t.Fatal(err)
+				}
+				got := <-posted
+				contentType, body := got[0], got[1]
+				if !utf8.ValidString(body) || strings.IndexByte(body, 0) >= 0 {
+					t.Fatalf("body %q is not valid UTF-8 without NUL", body)
+				}
+				if body != tc.want {
+					t.Fatalf("body = %q, want %q", body, tc.want)
+				}
+				if contentType != "text/plain" {
+					t.Fatalf("Content-Type = %q, want text/plain", contentType)
+				}
+			})
+		}
 	}
 }
 

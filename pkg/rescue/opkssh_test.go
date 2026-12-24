@@ -218,6 +218,14 @@ func TestRefusalReasonHidesTokens(t *testing.T) {
 	}
 }
 
+// The reason is logged and shipped to CAPRF, so its cut must not split a rune.
+func TestRefusalReasonCutKeepsRunes(t *testing.T) {
+	reason := refusalReason(errors.New(strings.Repeat("a", 299) + "é"))
+	if want := strings.Repeat("a", 297) + "..."; !strings.HasPrefix(reason, want) {
+		t.Fatalf("reason = %q, want prefix %q", reason, want)
+	}
+}
+
 // TestRescueSSHOPKLogin logs in over SSH with an opkssh key next to a
 // static key and checks the refusals.
 func TestRescueSSHOPKLogin(t *testing.T) {

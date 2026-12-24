@@ -11,6 +11,8 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+
+	"github.com/telekom/t-caas-go-library/pkg/redact"
 )
 
 // Commander abstracts command execution for testing.
@@ -156,10 +158,7 @@ var sanitizer = strings.NewReplacer("\n", " ", "\r", " ", "\t", " ")
 func (e *ExecCommander) Run(ctx context.Context, name string, args ...string) ([]byte, error) {
 	out, err := CommandContext(ctx, name, args...).CombinedOutput()
 	if err != nil {
-		raw := sanitizer.Replace(strings.TrimSpace(string(out)))
-		if len(raw) > maxOutputLen {
-			raw = raw[:maxOutputLen] + "...(truncated)"
-		}
+		raw := redact.Truncate(sanitizer.Replace(strings.TrimSpace(string(out))), maxOutputLen)
 		if raw != "" {
 			return out, fmt.Errorf("exec %s: %w [output: %s]", name, err, raw)
 		}
