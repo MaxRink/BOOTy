@@ -194,13 +194,15 @@ func TestRangeReaderCloseStopsWorkers(t *testing.T) {
 		t.Fatal(err)
 	}
 	_ = r.Close()
-	srv.CloseClientConnections()
 	deadline := time.Now().Add(5 * time.Second)
 	for runtime.NumGoroutine() > before+2 { // the HTTP client may keep idle connections
 		if time.Now().After(deadline) {
 			t.Fatalf("%d goroutines after Close, %d before", runtime.NumGoroutine(), before)
 		}
-		runtime.Gosched()
+		// Every round: a dial that was in flight when Close canceled its
+		// request still completes and leaves a new idle connection.
+		srv.CloseClientConnections()
+		time.Sleep(time.Millisecond)
 	}
 }
 
