@@ -577,7 +577,7 @@ COPY --from=mok-enroll /sbom-source.json source/gnu-efi.json
 FROM debian:trixie-slim@sha256:a72b4433de1cf7d6bae0c4cee74d0547f58601a643b3375f070c51600d63b6b2 AS efi-boot
 ARG SHIM_SIGNED_VERSION=1.51~1+deb13u1+16.1-2~deb13u1
 ARG SHIM_HELPERS_VERSION=1+16.1+2~deb13u1
-ARG GRUB_SIGNED_VERSION=1+2.12+9+deb13u2
+ARG GRUB_SIGNED_VERSION=1+2.12+9+deb13u4
 ARG SOURCE_DATE_EPOCH=315532800
 RUN apt-get -o Acquire::Retries=5 update && apt-get -o Acquire::Retries=5 install -y --no-install-recommends \
     "shim-signed=${SHIM_SIGNED_VERSION}" "shim-helpers-amd64-signed=${SHIM_HELPERS_VERSION}" \
