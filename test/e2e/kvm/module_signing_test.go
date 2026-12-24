@@ -172,9 +172,11 @@ func (m *modSignVM) provision(phase string) string {
 }
 
 // enroll boots the firmware once: BootNext runs mok-enroll.efi.
+// On the CI runners this boot takes from 4 seconds to almost 3 minutes, so it
+// gets the same limit as the other boots of the firmware.
 func (m *modSignVM) enroll(phase string) {
 	m.t.Helper()
-	out := runQEMUUntilReset(m.t, phase, m.args("-net", "none"), 3*time.Minute, "BOOTy mok-enroll: MokList updated")
+	out := runQEMUUntilReset(m.t, phase, m.args("-net", "none"), 8*time.Minute, "BOOTy mok-enroll: MokList updated")
 	if !strings.Contains(string(out), "BOOTy mok-enroll: MokList updated") {
 		m.t.Fatalf("%s: mok-enroll.efi did not run:\n%s", phase, tail(out, 4000))
 	}
