@@ -45,6 +45,11 @@ updates:
       - dependency-name: github.com/gopacket/gopacket
       - dependency-name: github.com/vishvananda/netlink
       - dependency-name: github.com/insomniacslk/dhcp
+      # Only GoBGP uses bart. bart v0.31 changed the callback of Table.Modify,
+      # and the GoBGP fork does not compile with it. Drop this entry when the
+      # fork moves to bart v0.31.
+      - dependency-name: github.com/gaissmai/bart
+        versions: [">= 0.31.0"]
 
   - package-ecosystem: docker
     # Dockerfile discovery is not recursive. List each independent context so
