@@ -3,7 +3,7 @@
 # With a real GPT disk image (created by create-test-image.sh), provisioning
 # progresses through stream-image, partprobe, parse-partitions, mount-root,
 # and fails at grow-partition (growpart not available in Alpine).
-FROM golang:1.27.4-alpine@sha256:0a5f7fe796599ff487605987432e7619ae45beeb2fba4c2ce0b907879932aebf AS builder
+FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS builder
 RUN set -eu; \
     n=0; \
     until apk add --no-cache git ca-certificates gcc linux-headers musl-dev; do \

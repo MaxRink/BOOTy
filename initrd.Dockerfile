@@ -71,7 +71,7 @@ RUN printf '{"name":"util-linux","version":"%s","purl":"pkg:github/util-linux/ut
       "${UTIL_LINUX_REF}" "${UTIL_LINUX_REF}" "$(sha256sum sfdisk.static | cut -d' ' -f1)" > /sbom-source.json
 
 # Build BOOTy as an init
-FROM golang:1.27.4-alpine@sha256:0a5f7fe796599ff487605987432e7619ae45beeb2fba4c2ce0b907879932aebf AS dev-packages
+FROM golang:1.27.5-alpine@sha256:8a75a689dd0c842764e6df05ff6d8a06fd2c2824f3668352f747bef28e6b39fa AS dev-packages
 RUN set -eu; \
     n=0; \
     until apk add --no-cache git ca-certificates gcc linux-headers musl-dev; do \
@@ -849,7 +849,7 @@ FROM scratch AS check-iso
 COPY --from=check-iso-builder /booty-check.iso .
 
 # ── Micro target: pure-Go BOOTy only, no external binaries ────────────────
-FROM golang:1.27.4-trixie@sha256:b54b2639de8c1bfe538ec5ffc45f29b1932235ac5f6d63c059853646677112d9 AS micro-dev
+FROM golang:1.27.5-trixie@sha256:9e90ede802d84ae4c908cea5ebd9751386bd5c925d94e51c45b38844341e4e50 AS micro-dev
 ARG BOOTY_VERSION=dev
 ARG BOOTY_BUILD=unknown
 ARG BOOTY_COMMIT_TIME=
