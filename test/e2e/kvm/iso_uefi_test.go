@@ -133,17 +133,22 @@ func TestISOFirmwareUEFIUSB(t *testing.T) {
 }
 
 // TestISOFirmwareUEFIUSBXHCI keeps the USB 3 (xHCI) path covered despite
-// the QEMU/OVMF flake described at isoUSBArgs: it fails only when five
-// boots in a row fail, as a broken image would, and logs every failed boot.
-// A KVM boot reaches BOOTy in about 15 s; a flaky one hangs until the timeout.
+// the QEMU/OVMF flake described at isoUSBArgs: it fails only when every boot
+// fails, as a broken image would, and logs every failed boot. A KVM boot
+// reaches BOOTy in about 15 s; a flaky one hangs until the timeout. On some
+// runners every KVM boot hangs, so the last boot uses TCG.
 func TestISOFirmwareUEFIUSBXHCI(t *testing.T) {
 	qemuAvailable(t)
 	iso := bootyISO(t)
-	const attempts = 5
+	const attempts = 4
 	var out []byte
 	for attempt := 1; attempt <= attempts; attempt++ {
-		ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-		out, _ = exec.CommandContext(ctx, "qemu-system-x86_64", isoQEMUArgs(t, "uefi", isoUSBArgs(iso, "qemu-xhci"))...).CombinedOutput()
+		args, timeout := isoQEMUArgs(t, "uefi", isoUSBArgs(iso, "qemu-xhci")), time.Minute
+		if attempt == attempts {
+			args, timeout = append(args, "-machine", "accel=tcg", "-cpu", "max"), 5*time.Minute
+		}
+		ctx, cancel := context.WithTimeout(context.Background(), timeout)
+		out, _ = exec.CommandContext(ctx, "qemu-system-x86_64", args...).CombinedOutput()
 		cancel()
 		if bytes.Contains(out, []byte(bootyStartMarker)) {
 			return
