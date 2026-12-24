@@ -1,0 +1,42 @@
+# Comments on a pull request with what it changes in the projections, once
+# projections.yml has completed. Runs from the default branch with this
+# repository's token, for fork and Dependabot pull requests too, and only reads
+# the saved artifacts: it never checks out or runs pull request code.
+# Setup: https://github.com/githubnext/projections/blob/v0.12.0/docs/setup/pull-request-comments.md
+name: Projections pull request
+
+on:
+  workflow_run:
+    workflows: [Projections]
+    types: [completed]
+
+permissions: {}
+
+concurrency:
+  # A pull request's newer run replaces its older one. Each commit on main is
+  # compared on its own.
+  group: projections-pull-request-${{ github.event.workflow_run.event == 'push' && github.event.workflow_run.head_sha || format('{0}-{1}', github.event.workflow_run.head_repository.full_name, github.event.workflow_run.head_branch) }}
+  cancel-in-progress: ${{ github.event.workflow_run.event == 'pull_request' }}
+
+jobs:
+  pull-request:
+    if: github.event.workflow_run.conclusion != 'cancelled'
+    uses: githubnext/projections/.github/workflows/pull-request.yml@a5a4b2e521c846dc565c538f1d0a781e648fbda4 # v0.12.0
+    permissions:
+      actions: read # the runs and their artifacts
+      contents: read # the merge commits
+      pull-requests: write # the comment and the viewers in the Artifacts tab
+    with:
+      html: true # viewers to download
+      pr-artifacts: true # viewers in the pull request's Artifacts tab
+
+  # Commits the images the comment shows to the projections-snapshots branch.
+  # The branch only grows; deleting it breaks the images in old comments.
+  images:
+    needs: pull-request
+    if: ${{ !cancelled() && needs.pull-request.result != 'skipped' }}
+    uses: githubnext/projections/.github/workflows/pull-request-images.yml@a5a4b2e521c846dc565c538f1d0a781e648fbda4 # v0.12.0
+    permissions:
+      actions: read # the compared runs
+      contents: write # the images branch
+      pull-requests: write # the comment

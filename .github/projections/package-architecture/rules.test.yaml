@@ -1,0 +1,42 @@
+format: projections.rule-tests
+version: 0
+cases:
+  - name: forbidden packages are reported through the packages in between
+    extraction:
+      protocolVersion: 0
+      schema: architecture/v0
+      entities:
+        - {id: booty, kind: command, label: booty, data: {path: .}}
+        - {id: esp-sync, kind: command, label: esp-sync, data: {path: cmd/booty-esp-sync}}
+        - {id: espsync, kind: package, label: espsync, data: {path: pkg/espsync}}
+        - {id: image, kind: package, label: image, data: {path: pkg/image}}
+        - {id: sigstoretest, kind: package, label: sigstoretest, data: {path: pkg/image/sigstoretest}}
+      relationships:
+        - {id: a, kind: imports, from: booty, to: image}
+        - {id: b, kind: imports, from: image, to: sigstoretest}
+        - {id: c, kind: imports, from: esp-sync, to: espsync}
+    expect:
+      test-helpers-stay-out-of-binaries:
+        outcome: violation
+        violations: [{from: booty, to: sigstoretest}]
+      esp-sync-stands-alone:
+        outcome: pass
+
+  - name: esp-sync that imports provisioning code is reported, and unused test helpers are not
+    extraction:
+      protocolVersion: 0
+      schema: architecture/v0
+      entities:
+        - {id: esp-sync, kind: command, label: esp-sync, data: {path: cmd/booty-esp-sync}}
+        - {id: espsync, kind: package, label: espsync, data: {path: pkg/espsync}}
+        - {id: provision, kind: package, label: provision, data: {path: pkg/provision}}
+        - {id: loopdev, kind: package, label: loopdev, data: {path: test/e2e/loopdev}}
+      relationships:
+        - {id: a, kind: imports, from: esp-sync, to: espsync}
+        - {id: b, kind: imports, from: espsync, to: provision}
+    expect:
+      test-helpers-stay-out-of-binaries:
+        outcome: pass
+      esp-sync-stands-alone:
+        outcome: violation
+        violations: [{from: esp-sync, to: provision}]

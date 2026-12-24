@@ -1,0 +1,19 @@
+{
+  "id": "workflow-release",
+  "title": "Release workflow",
+  "description": "The jobs of release-v2.yml: what must be built, scanned and signed before a release is published.",
+  "extractor": "github-actions-jobs",
+  "renderer": "github-actions",
+  "inputs": {
+    "workflowPath": ".github/workflows/release-v2.yml"
+  },
+  "presentation": {
+    "versionAttributes": [
+      "ref",
+      "uses",
+      "container",
+      "image",
+      "action"
+    ]
+  }
+}

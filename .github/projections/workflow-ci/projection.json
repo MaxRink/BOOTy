@@ -1,0 +1,19 @@
+{
+  "id": "workflow-ci",
+  "title": "CI workflow",
+  "description": "The jobs of ci.yml and what each one waits for.",
+  "extractor": "github-actions-jobs",
+  "renderer": "github-actions",
+  "inputs": {
+    "workflowPath": ".github/workflows/ci.yml"
+  },
+  "presentation": {
+    "versionAttributes": [
+      "ref",
+      "uses",
+      "container",
+      "image",
+      "action"
+    ]
+  }
+}

@@ -121,6 +121,7 @@ jobs:
           HEAD_SHA: ${{ github.event.pull_request.head.sha }}
           PR_NUMBER: ${{ github.event.pull_request.number }}
           # Every workflow that runs on push to main, with any dispatch inputs.
+          # Except projections.yml: its action accepts only push and pull_request.
           DISPATCH: |
             changelog.yml
             ci.yml

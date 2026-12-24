@@ -1,0 +1,25 @@
+{
+  "id": "package-architecture",
+  "title": "Package architecture",
+  "description": "The module's Go packages and which of them import each other, as the linux/amd64 build sees them. Test files are left out.",
+  "extractor": {
+    "command": [
+      "go",
+      "run",
+      ".github/projections/package-architecture/extract.go"
+    ],
+    "access": "files",
+    "sources": [
+      ".github/projections/package-architecture/extract.go"
+    ]
+  },
+  "renderer": "architecture",
+  "execution": {
+    "environment": [
+      "HOME"
+    ]
+  },
+  "relevance": [
+    "**/*.go"
+  ]
+}

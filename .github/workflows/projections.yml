@@ -1,0 +1,87 @@
+# Extracts the projections defined in .github/projections/ and uploads them.
+# projections-pull-request.yml compares a pull request's run with main's and
+# comments. A broken structural rule or a failed extraction fails the job; a
+# change never does. See CONTRIBUTING.md, "Projections".
+#
+# `trust` runs pull request code (go run on the package-architecture extractor),
+# so this job must never get a secret or a write permission.
+name: Projections
+
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: projections-${{ github.event.pull_request.number || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  projections:
+    name: Projections
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 2 # the merge commit and its base, for the summary below
+
+      # Pinned by SHA, the action would install the latest CLI. The version
+      # comment on its `uses:` line, which Dependabot updates with the SHA, is
+      # the only place that names the version.
+      - name: Read the Projections version
+        id: version
+        run: |
+          set -euo pipefail
+          version="$(sed -nE 's|^ +uses: githubnext/projections@[0-9a-f]{40} # (v[0-9]+\.[0-9]+\.[0-9]+)$|\1|p' .github/workflows/projections.yml)"
+          if [[ -z "${version}" ]]; then
+            echo "::error::No version comment on the githubnext/projections pin"
+            exit 1
+          fi
+          echo "version=${version}" >>"${GITHUB_OUTPUT}"
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false # Projections keeps its own module and build caches
+
+      - name: Extract and enforce projections
+        id: project
+        uses: githubnext/projections@a5a4b2e521c846dc565c538f1d0a781e648fbda4 # v0.12.0
+        with:
+          version: ${{ steps.version.outputs.version }}
+          trust: true
+          enforce: true
+          fail-on-error: true
+
+      - name: Test the structural rules
+        env:
+          PROJECTIONS_CLI: ${{ steps.project.outputs.cli-path }}
+        run: '"${PROJECTIONS_CLI}" check -p package-architecture --trust --no-render'
+
+      # The comment needs a push run of the base commit. A Dependabot
+      # auto-merge starts none (see ci-gate.yml), so also show the change here.
+      - name: Summarize what the pull request changes
+        if: ${{ !cancelled() && github.event_name == 'pull_request' && steps.project.outputs.cli-path != '' }}
+        env:
+          PROJECTIONS_CLI: ${{ steps.project.outputs.cli-path }}
+          DOCUMENTS: ${{ steps.project.outputs.directory }}
+        run: |
+          changes="${RUNNER_TEMP}/changes.txt"
+          "${PROJECTIONS_CLI}" compare --all --trust --artifact "${DOCUMENTS}" HEAD^1..HEAD >"${changes}" ||
+            echo "::warning::Some projections could not be compared with the base commit; see the job summary"
+          {
+            echo "### Changes against the base commit"
+            echo '````text'
+            head -c 100000 "${changes}"
+            echo
+            echo '````'
+          } >>"${GITHUB_STEP_SUMMARY}"

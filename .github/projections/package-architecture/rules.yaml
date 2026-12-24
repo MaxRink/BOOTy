@@ -1,0 +1,26 @@
+format: projections.rules
+version: 0
+rules:
+  - id: test-helpers-stay-out-of-binaries
+    description: >-
+      Packages that exist for tests don't end up in a binary that runs on a
+      server. Add new test helpers under pkg/ to the list.
+    enforcement: required
+    never:
+      reach: transitive
+      select:
+        from: {path: ['.', 'cmd/**']}
+        to: {path: ['test/**', pkg/image/sigstoretest, pkg/rescue/opktest]}
+        via: {kind: imports}
+
+  - id: esp-sync-stands-alone
+    description: >-
+      booty-esp-sync is installed into the provisioned OS, so it doesn't carry
+      BOOTy's provisioning, network or image code.
+    enforcement: required
+    never:
+      reach: transitive
+      select:
+        from: {path: cmd/booty-esp-sync}
+        to: {path: [pkg/provision, 'pkg/provision/**', pkg/network, 'pkg/network/**', pkg/image, 'pkg/image/**', pkg/config, 'pkg/config/**']}
+        via: {kind: imports}
