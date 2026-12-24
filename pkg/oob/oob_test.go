@@ -3,11 +3,14 @@
 package oob
 
 import (
+	"errors"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"golang.org/x/sys/unix"
 
 	"github.com/telekom/BOOTy/pkg/efi"
 )
@@ -206,5 +209,58 @@ func TestPackageFunctionsUseInstalledReporter(t *testing.T) {
 		if !strings.Contains(got, want) {
 			t.Errorf("console %q lacks %q", got, want)
 		}
+	}
+}
+
+// busyConsole returns a FIFO that takes no more data, like a serial console
+// that is still sending, and the descriptor to read it with.
+func busyConsole(t *testing.T) (path string, fd int) {
+	t.Helper()
+	path = filepath.Join(t.TempDir(), "console")
+	if err := unix.Mkfifo(path, 0o600); err != nil {
+		t.Fatal(err)
+	}
+	fd, err := unix.Open(path, unix.O_RDWR|unix.O_NONBLOCK, 0)
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = unix.Close(fd) })
+	for _, size := range []int{4096, 1} {
+		for {
+			if _, err := unix.Write(fd, make([]byte, size)); err != nil {
+				break
+			}
+		}
+	}
+	return path, fd
+}
+
+func TestWriteDeviceWaitsForBusyConsole(t *testing.T) {
+	path, fd := busyConsole(t)
+	done := make(chan error, 1)
+	go func() { done <- writeDevice(path, []byte("BOOTY1 line\n")) }()
+	time.Sleep(50 * time.Millisecond)
+	var got []byte
+	buf := make([]byte, 4096)
+	for deadline := time.Now().Add(5 * time.Second); time.Now().Before(deadline) && !strings.Contains(string(got), "BOOTY1 line\n"); {
+		if n, _ := unix.Read(fd, buf); n > 0 {
+			got = append(got, buf[:n]...)
+			continue
+		}
+		time.Sleep(time.Millisecond)
+	}
+	if err := <-done; err != nil || !strings.HasSuffix(string(got), "BOOTY1 line\n") {
+		t.Fatalf("the line was lost on a busy console: %v", err)
+	}
+}
+
+func TestWriteDeviceGivesUpOnStuckConsole(t *testing.T) {
+	path, _ := busyConsole(t)
+	start := time.Now()
+	if err := writeDevice(path, []byte("BOOTY1 line\n")); !errors.Is(err, unix.EAGAIN) {
+		t.Fatalf("got %v, want EAGAIN", err)
+	}
+	if took := time.Since(start); took > 5*writeTimeout {
+		t.Fatalf("a stuck console blocked for %s", took)
 	}
 }

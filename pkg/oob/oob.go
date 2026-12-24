@@ -19,6 +19,7 @@ import (
 	"strings"
 	"sync"
 	"sync/atomic"
+	"time"
 
 	"golang.org/x/sys/unix"
 
@@ -212,14 +213,20 @@ func (r *Reporter) writeLine(s *Status) {
 	}
 }
 
+// writeTimeout limits how long a line waits for a busy console: sending the
+// kernel's 4 KiB serial buffer takes about 0.4 s at 115200 baud.
+const writeTimeout = time.Second
+
 // writeDevice writes with plain non-blocking syscalls, so a stuck console
-// never stops PID 1 (os.File would wait in the poller).
+// never stops PID 1 (os.File would wait in the poller). A console that is
+// still sending log lines refuses the write or takes only a part of it, so
+// writeDevice retries until writeTimeout.
 func writeDevice(path string, data []byte) error {
 	fd, err := unix.Open(path, unix.O_WRONLY|unix.O_APPEND|unix.O_NOCTTY|unix.O_NONBLOCK|unix.O_CLOEXEC, 0)
 	if err != nil {
 		return fmt.Errorf("open %s: %w", path, err)
 	}
-	_, werr := unix.Write(fd, data)
+	werr := writeAll(fd, data)
 	if cerr := unix.Close(fd); werr == nil {
 		werr = cerr
 	}
@@ -227,6 +234,23 @@ func writeDevice(path string, data []byte) error {
 		return fmt.Errorf("write %s: %w", path, werr)
 	}
 	return nil
+}
+
+func writeAll(fd int, data []byte) error {
+	deadline := time.Now().Add(writeTimeout)
+	for {
+		n, err := unix.Write(fd, data)
+		data = data[max(n, 0):]
+		switch {
+		case len(data) == 0:
+			return nil
+		case err != nil && !errors.Is(err, unix.EAGAIN) && !errors.Is(err, unix.EINTR):
+			return fmt.Errorf("status line: %w", err)
+		case time.Now().After(deadline):
+			return fmt.Errorf("console busy, %d bytes not written: %w", len(data), unix.EAGAIN)
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
 }
 
 // writeRecord writes the variable only when its content changes.
