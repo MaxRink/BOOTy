@@ -404,6 +404,7 @@ func setupMountsAndDevicesWith(m earlyInitMountManager, d earlyInitDeviceManager
 
 // runCAPRF runs the CAPRF provisioning flow (ISO-based, /deploy/vars config).
 func flushObservability() {
+	waitKernelLog()
 	if originalSlogHandler != nil {
 		slog.SetDefault(slog.New(originalSlogHandler))
 		originalSlogHandler = nil
@@ -530,7 +531,7 @@ func runCAPRF(ctx context.Context) {
 
 	// The console shows only kernel errors (loglevel=4). With DEBUG_URL
 	// the server gets the whole kernel log once.
-	go shipKernelLog(ctx, client, cfg.Transport.DebugURL)
+	startKernelLogShipper(ctx, client, cfg.Transport.DebugURL)
 
 	slog.Info("CAPRF mode active",
 		"hostname", cfg.Hostname,
@@ -671,6 +672,8 @@ var teardownDone atomic.Pointer[chan struct{}]
 // failure (RFC 5882 3.2).
 func stopNetworkOnce(ctx context.Context, netMode network.Mode) func() {
 	return sync.OnceFunc(func() {
+		// Wait for any background kernel log upload while the network is still up.
+		waitKernelLog()
 		// The every-NIC LLDP sender first, so its shutdown LLDPDUs go out
 		// while the NICs still have their links.
 		stopLLDPEmit()

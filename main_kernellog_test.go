@@ -12,6 +12,7 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/telekom/BOOTy/pkg/caprf"
 	"github.com/telekom/BOOTy/pkg/config"
@@ -121,4 +122,50 @@ func TestShipKernelLogOnlyToDebugURL(t *testing.T) {
 			t.Errorf("without DEBUG_URL /debug got %q", bodies["/debug"])
 		}
 	}
+}
+
+type blockingKernelLogShipper struct {
+	started chan struct{}
+	release chan struct{}
+	done    chan struct{}
+}
+
+func (b *blockingKernelLogShipper) ShipDebug(_ context.Context, _ string) error {
+	close(b.started)
+	<-b.release
+	close(b.done)
+	return nil
+}
+
+func TestFlushObservabilityWaitsForKernelLog(t *testing.T) {
+	orig := readKernelLogFn
+	t.Cleanup(func() {
+		readKernelLogFn = orig
+		kernelLogDone.Store(nil)
+	})
+	readKernelLogFn = func() string { return "boot line\n" }
+
+	shipper := &blockingKernelLogShipper{
+		started: make(chan struct{}),
+		release: make(chan struct{}),
+		done:    make(chan struct{}),
+	}
+	startKernelLogShipper(context.Background(), shipper, "http://caprf.local/debug")
+	<-shipper.started
+
+	waited := make(chan struct{})
+	go func() {
+		flushObservability()
+		close(waited)
+	}()
+
+	select {
+	case <-waited:
+		t.Fatal("flushObservability returned before the background upload finished")
+	case <-time.After(100 * time.Millisecond):
+	}
+
+	close(shipper.release)
+	<-shipper.done
+	<-waited
 }

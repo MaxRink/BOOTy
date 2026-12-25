@@ -106,8 +106,15 @@ Wipe and disk rules are in [Disk handling](disk.md).
 BOOTy sends each callback as an HTTP `POST` with a `text/plain` body. The
 body is valid UTF-8 without NUL: BOOTy replaces each run of invalid bytes
 and each NUL with U+FFFD, and cuts command output in a message on a rune
-boundary. BOOTy tries a callback up to 3 times, with a 1 second and a 2
-second pause. If a URL is empty, BOOTy skips the callback.
+boundary. The body fits the CAPRF body ceiling of its route (a larger body
+gets 413): BOOTy cuts a status body above 16 KiB and a `LOG_URL` body above
+64 KiB on a rune boundary and ends it with `...`. CAPRF logs the first 4096
+characters of each `DEBUG_URL` body, so BOOTy sends a `DEBUG_URL` message
+above 4096 bytes in parts of at most 4096 bytes, in order, each part ending
+at a line end where one fits. The kernel log upload to `DEBUG_URL` runs in the
+background; before a handoff or the rescue shell BOOTy waits for it, at most
+until 30 seconds after it started. BOOTy tries a callback up to 3 times, with
+a 1 second and a 2 second pause. If a URL is empty, BOOTy skips the callback.
 
 | Variable | When BOOTy calls it | Body |
 |----------|---------------------|------|
@@ -115,7 +122,7 @@ second pause. If a URL is empty, BOOTy skips the callback.
 | `SUCCESS_URL` | At the end of a successful run (`report-success` step), and for dry-run and check results. | `provisioning complete handoff=<method>` or `deprovisioning complete handoff=<method>`, or a check summary. See [Handoff](#handoff). |
 | `ERROR_URL` | When a step fails, when a handoff fails, and, with `FAILURE_ACTION=wait`, when the run fails before or outside a mode. | `step <name> failed [<code>]: <error>` with a [failure code](failure-codes.md), or a short failure message |
 | `LOG_URL` | For every log record at `LOG_LEVEL` (default `INFO`) or higher. BOOTy redacts attributes with sensitive names, buffers 8192 lines and drops the lowest levels first when the buffer is full. See [Logging](logging.md). | One log line |
-| `DEBUG_URL` | Once, after the vars file is read. Diagnostic dumps go to the log and through `LOG_URL`. | The kernel ring buffer, redacted |
+| `DEBUG_URL` | Once, after the vars file is read. Diagnostic dumps go to the log and through `LOG_URL`. | The kernel ring buffer, redacted, in parts of at most 4096 bytes |
 
 ## Handoff
 
@@ -159,7 +166,7 @@ paths are the ones of the CAPRF agent endpoints
 |-----------------|----------------|---------|----------|
 | `POST /agent/heartbeat` | `HEARTBEAT_URL` | `text/plain` body `heartbeat` | `2xx`. BOOTy logs a failure and sends the next heartbeat 30 seconds later. |
 | `GET /agent/commands` | `COMMANDS_URL` with `?wait=20` added | No body | A long poll: the server may hold the request until a command is queued or the wait ends. `204`: no command. `200`: a JSON array of commands, at most 1 MiB. Other codes count as a failed poll; BOOTy logs it. The next poll starts 10 seconds after the start of the previous one (at once when the poll took longer, also after a failed poll), and after a poll that returned commands, after 1 second or the rest of the 10 seconds, whichever is shorter. |
-| `POST /agent/commands/ack` | `COMMANDS_URL` + `/ack` | JSON `{"id": "...", "status": "completed" or "failed", "message": "..."}` | `2xx`. BOOTy logs a failed ACK and does not send it again. |
+| `POST /agent/commands/ack` | `COMMANDS_URL` + `/ack` | JSON `{"id": "...", "status": "completed" or "failed", "message": "..."}` of at most 16 KiB: BOOTy cuts a longer `message` on a rune boundary and ends it with `...`, and does not send an ACK whose `id` and `status` alone exceed 16 KiB | `2xx`. BOOTy logs a failed ACK and does not send it again. |
 
 Rules:
 

@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"unicode/utf8"
 
@@ -845,6 +846,148 @@ func TestTextCallbacksPostValidUTF8WithoutNUL(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// caprfDebugRecord is the record that CAPRF logs of a /debug body: at most
+// 4096 characters, a cut record ends in "…".
+func caprfDebugRecord(body string) string {
+	if utf8.RuneCountInString(body) <= 4096 {
+		return body
+	}
+	return string([]rune(body)[:4095]) + "…"
+}
+
+// CAPRF answers a callback body above its route ceiling with 413 and drops
+// it: 16 KiB on /status/* and /agent/*, 64 KiB on /log and /debug. It logs
+// at most 4096 characters of each /debug body.
+func TestTextCallbacksFitCAPRFBodyCeilings(t *testing.T) {
+	const statusCeiling, logCeiling = 16 << 10, 64 << 10
+	var klog strings.Builder
+	for i := range 4500 {
+		fmt.Fprintf(&klog, "<6>[%5d.000000] pci 0000:%02x:00.0: é probe line\n", i, i%256)
+	}
+	tests := []struct {
+		name  string
+		path  string
+		text  string
+		parts int
+		send  func(*Client, string) error
+	}{
+		{name: "status above 16 KiB", path: "/status/error", text: strings.Repeat("step failed: é ", 1500), parts: 1,
+			send: func(c *Client, s string) error { return c.ReportStatus(context.Background(), config.StatusError, s) }},
+		{name: "status NUL grows past 16 KiB", path: "/status/error", text: strings.Repeat("\x00", statusCeiling), parts: 1,
+			send: func(c *Client, s string) error { return c.ReportStatus(context.Background(), config.StatusError, s) }},
+		{name: "log above 64 KiB", path: "/log", text: strings.Repeat("€", 30000), parts: 1,
+			send: func(c *Client, s string) error { return c.ShipLog(context.Background(), s) }},
+		{name: "debug kernel log in parts", path: "/debug", text: klog.String(), parts: 56,
+			send: func(c *Client, s string) error { return c.ShipDebug(context.Background(), s) }},
+		{name: "debug line above 64 KiB", path: "/debug", text: strings.Repeat("€", 30000), parts: 22,
+			send: func(c *Client, s string) error { return c.ShipDebug(context.Background(), s) }},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var mu sync.Mutex
+			var bodies []string
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				limit := int64(statusCeiling)
+				if r.URL.Path == "/log" || r.URL.Path == "/debug" {
+					limit = logCeiling
+				}
+				body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, limit))
+				if err != nil {
+					http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
+					return
+				}
+				mu.Lock()
+				defer mu.Unlock()
+				if r.URL.Path != tc.path {
+					t.Errorf("posted to %s, want %s", r.URL.Path, tc.path)
+				}
+				if r.URL.Path == "/debug" {
+					bodies = append(bodies, caprfDebugRecord(string(body)))
+					return
+				}
+				bodies = append(bodies, string(body))
+			}))
+			defer srv.Close()
+
+			client := mustClient(NewFromConfig(&config.MachineConfig{Transport: config.TransportConfig{
+				ErrorURL: srv.URL + "/status/error",
+				LogURL:   srv.URL + "/log",
+				DebugURL: srv.URL + "/debug",
+			}}))
+			if err := tc.send(client, tc.text); err != nil {
+				t.Fatal(err)
+			}
+			mu.Lock()
+			defer mu.Unlock()
+			if len(bodies) != tc.parts {
+				t.Fatalf("posted %d bodies, want %d", len(bodies), tc.parts)
+			}
+			for i, body := range bodies {
+				if !utf8.ValidString(body) {
+					t.Fatalf("body %d is not valid UTF-8", i)
+				}
+				if i < len(bodies)-1 && strings.Contains(tc.text, "\n") && !strings.HasSuffix(body, "\n") {
+					t.Fatalf("part %d does not end at a line end: %q", i, body[len(body)-20:])
+				}
+			}
+			want := callbackText(tc.text)
+			if got := strings.Join(bodies, ""); tc.path == "/debug" {
+				if got != want {
+					t.Fatalf("logged records do not add up to the message: got %d bytes, want %d", len(got), len(want))
+				}
+			} else if !strings.HasSuffix(got, "...") || !strings.HasPrefix(want, strings.TrimSuffix(got, "...")) {
+				t.Fatalf("body is not the cut message: %q", got[len(got)-20:])
+			}
+		})
+	}
+}
+
+// A body of exactly the limit is sent unchanged in one POST, and a failed
+// /debug part ends the message.
+func TestCallbackLimitsAreExact(t *testing.T) {
+	var bodies []string
+	failAt := 0
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		body, _ := io.ReadAll(r.Body)
+		bodies = append(bodies, string(body))
+		if failAt > 0 && len(bodies) >= failAt {
+			w.WriteHeader(http.StatusRequestEntityTooLarge)
+		}
+	}))
+	defer srv.Close()
+	client := mustClient(NewFromConfig(&config.MachineConfig{Transport: config.TransportConfig{
+		ErrorURL: srv.URL, LogURL: srv.URL, DebugURL: srv.URL,
+	}}))
+	ctx := context.Background()
+	for _, tc := range []struct {
+		name  string
+		limit int
+		send  func(string) error
+	}{
+		{"status", 16 << 10, func(s string) error { return client.ReportStatus(ctx, config.StatusError, s) }},
+		{"log", 64 << 10, func(s string) error { return client.ShipLog(ctx, s) }},
+		{"debug", 4096, func(s string) error { return client.ShipDebug(ctx, s) }},
+	} {
+		bodies = nil
+		want := strings.Repeat("a", tc.limit)
+		if err := tc.send(want); err != nil {
+			t.Fatal(err)
+		}
+		if len(bodies) != 1 || bodies[0] != want {
+			t.Errorf("%s: a body of %d bytes was changed or split into %d", tc.name, tc.limit, len(bodies))
+		}
+	}
+
+	bodies, failAt = nil, 2
+	err := client.ShipDebug(ctx, strings.Repeat("a", 3*4096))
+	if err == nil || !strings.Contains(err.Error(), "part 2 of 3") {
+		t.Errorf("ShipDebug error = %v, want part 2 of 3", err)
+	}
+	if slices.ContainsFunc(bodies[1:], func(b string) bool { return b != bodies[1] }) || len(bodies) > 4 {
+		t.Errorf("posted %d bodies after a failed part", len(bodies))
 	}
 }
 
@@ -1986,6 +2129,88 @@ func TestClientAcknowledgeCommand(t *testing.T) {
 	}
 	if !strings.Contains(receivedBody, `"status":"completed"`) {
 		t.Errorf("body missing status: %s", receivedBody)
+	}
+}
+
+// CAPRF answers an ACK body above 16 KiB with 413 and drops it. JSON
+// escaping can make the body up to six times the message.
+func TestCommandAckFitsCAPRFBodyCeiling(t *testing.T) {
+	const ceiling = 16 << 10
+	tests := []struct {
+		name    string
+		message string
+	}{
+		{name: "short message unchanged", message: "provision failed: é"},
+		{name: "ASCII above 16 KiB", message: strings.Repeat("step failed ", 2000)},
+		{name: "HTML characters", message: strings.Repeat("<a&b>", 1000)},
+		{name: "quotes and backslashes", message: strings.Repeat(`"\`, 5000)},
+		{name: "control characters and NUL", message: strings.Repeat("\x01\x00\t", 1500)},
+		{name: "line separators", message: strings.Repeat("é\u2028", 2500)},
+		{name: "malformed UTF-8", message: strings.Repeat("\xffa", 6000)},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			var body []byte
+			srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+				data, err := io.ReadAll(http.MaxBytesReader(w, r.Body, ceiling))
+				if err != nil {
+					http.Error(w, err.Error(), http.StatusRequestEntityTooLarge)
+					return
+				}
+				body = data
+			}))
+			defer srv.Close()
+
+			client := mustClient(NewFromConfig(&config.MachineConfig{Agent: config.AgentConfig{CommandsURL: srv.URL + "/agent/commands"}}))
+			if err := client.AcknowledgeCommand(context.Background(), "cmd-1", "failed", tc.message); err != nil {
+				t.Fatal(err)
+			}
+			if !json.Valid(body) || !utf8.Valid(body) || slices.Contains(body, 0) {
+				t.Fatalf("body is not valid JSON text without NUL: %q", body[:min(len(body), 40)])
+			}
+			var ack struct{ ID, Status, Message string }
+			if err := json.Unmarshal(body, &ack); err != nil {
+				t.Fatal(err)
+			}
+			if ack.ID != "cmd-1" || ack.Status != "failed" {
+				t.Fatalf("id %q, status %q", ack.ID, ack.Status)
+			}
+			if len(tc.message) < 100 {
+				if ack.Message != tc.message {
+					t.Fatalf("message %q, want %q", ack.Message, tc.message)
+				}
+				return
+			}
+			wantPrefix := strings.ToValidUTF8(tc.message, "\uFFFD")
+			if !strings.HasSuffix(ack.Message, "...") || !strings.HasPrefix(wantPrefix, strings.TrimSuffix(ack.Message, "...")) {
+				t.Fatalf("message is not the cut message: %q", ack.Message[max(0, len(ack.Message)-20):])
+			}
+			// The longest cut that fits: one more character, escaped to at
+			// most six bytes, would not.
+			if len(body) <= ceiling-6 {
+				t.Fatalf("body has %d bytes, the cut keeps less than fits in %d", len(body), ceiling)
+			}
+		})
+	}
+}
+
+// An ACK whose id and status alone exceed 16 KiB can not fit: BOOTy must
+// not cut the command identity, and must not send a body that CAPRF rejects.
+func TestCommandAckEnvelopeAboveCAPRFBodyCeiling(t *testing.T) {
+	var posts atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		posts.Add(1)
+		w.WriteHeader(http.StatusRequestEntityTooLarge)
+	}))
+	defer srv.Close()
+
+	client := mustClient(NewFromConfig(&config.MachineConfig{Agent: config.AgentConfig{CommandsURL: srv.URL + "/agent/commands"}}))
+	err := client.AcknowledgeCommand(context.Background(), strings.Repeat("a", 16<<10), "failed", "failure")
+	if err == nil {
+		t.Fatal("AcknowledgeCommand returned nil for an ACK that can not fit 16 KiB")
+	}
+	if n := posts.Load(); n != 0 {
+		t.Fatalf("posted %d oversized ACKs, want none", n)
 	}
 }
 

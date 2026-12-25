@@ -24,6 +24,7 @@ import (
 	"sync"
 	"syscall"
 	"time"
+	"unicode/utf8"
 
 	"github.com/telekom/t-caas-go-library/pkg/redact"
 
@@ -356,7 +357,7 @@ func (c *Client) ReportStatus(ctx context.Context, status config.Status, message
 		return nil
 	}
 
-	return c.postWithAuth(ctx, url, message)
+	return c.postWithAuth(ctx, url, message, statusBodyLimit)
 }
 
 // ShipLog sends a log line to the CAPRF /log endpoint.
@@ -364,15 +365,23 @@ func (c *Client) ShipLog(ctx context.Context, message string) error {
 	if c.cfg.Transport.LogURL == "" {
 		return nil
 	}
-	return c.postWithAuth(ctx, c.cfg.Transport.LogURL, message)
+	return c.postWithAuth(ctx, c.cfg.Transport.LogURL, message, logBodyLimit)
 }
 
-// ShipDebug sends a debug message to the CAPRF /debug endpoint.
+// ShipDebug sends a debug message to the CAPRF /debug endpoint in parts of
+// at most debugRecordLimit bytes, in order: CAPRF logs each /debug body as a
+// record of its own, keeps no state and cuts a record after 4096 characters.
 func (c *Client) ShipDebug(ctx context.Context, message string) error {
 	if c.cfg.Transport.DebugURL == "" {
 		return nil
 	}
-	return c.postWithAuth(ctx, c.cfg.Transport.DebugURL, message)
+	parts := splitText(callbackText(message), debugRecordLimit)
+	for i, part := range parts {
+		if err := c.postWithAuth(ctx, c.cfg.Transport.DebugURL, part, logBodyLimit); err != nil {
+			return fmt.Errorf("part %d of %d: %w", i+1, len(parts), err)
+		}
+	}
+	return nil
 }
 
 // ReportHealthChecks sends health check results to the CAPRF server.
@@ -404,7 +413,7 @@ func (c *Client) Heartbeat(ctx context.Context) error {
 	if c.cfg.Agent.HeartbeatURL == "" {
 		return nil
 	}
-	return c.postWithAuth(ctx, c.cfg.Agent.HeartbeatURL, "heartbeat")
+	return c.postWithAuth(ctx, c.cfg.Agent.HeartbeatURL, "heartbeat", statusBodyLimit)
 }
 
 // ReportFirmware sends a JSON firmware report to the CAPRF server.
@@ -487,16 +496,7 @@ func (c *Client) AcknowledgeCommand(ctx context.Context, cmdID, status, message 
 	if err := c.requireSecureEndpoint(c.cfg.Agent.CommandsURL, "commands acknowledgement"); err != nil {
 		return err
 	}
-	ack := struct {
-		ID      string `json:"id"`
-		Status  string `json:"status"`
-		Message string `json:"message,omitempty"`
-	}{
-		ID:      cmdID,
-		Status:  status,
-		Message: message,
-	}
-	data, err := json.Marshal(ack)
+	data, err := marshalCommandAck(commandAck{ID: cmdID, Status: status, Message: message}, statusBodyLimit)
 	if err != nil {
 		return fmt.Errorf("marshal command ack: %w", err)
 	}
@@ -506,6 +506,51 @@ func (c *Client) AcknowledgeCommand(ctx context.Context, cmdID, status, message 
 		return fmt.Errorf("build command ack URL %s: %w", redacted, redactedURLError(c.cfg.Agent.CommandsURL, err))
 	}
 	return c.postJSONWithAuth(ctx, ackURL, data)
+}
+
+type commandAck struct {
+	ID      string `json:"id"`
+	Status  string `json:"status"`
+	Message string `json:"message,omitempty"`
+}
+
+// marshalCommandAck encodes ack in at most limit bytes: when the encoding is
+// larger, it keeps the longest cut of Message (redact.Truncate) that fits.
+// JSON escaping can turn one byte into six ("&" into "\u0026"), so it
+// measures the encoding. An encoding is at least as long as its text, so
+// cuts above limit bytes need no test. It returns an error when ID and
+// Status alone do not fit; it never cuts them.
+func marshalCommandAck(ack commandAck, limit int) ([]byte, error) {
+	message := ack.Message
+	encode := func(m string) ([]byte, error) {
+		ack.Message = m
+		data, err := json.Marshal(ack)
+		if err != nil {
+			return nil, fmt.Errorf("encode command ack: %w", err)
+		}
+		return data, nil
+	}
+	data, err := encode(message)
+	if err != nil || len(data) <= limit {
+		return data, err
+	}
+	message = strings.ToValidUTF8(message, "\uFFFD")
+	fits, tooLarge := 0, min(len(message), limit)+1
+	for fits+1 < tooLarge {
+		mid := (fits + tooLarge) / 2
+		if data, err = encode(redact.Truncate(message, mid)); err != nil {
+			return nil, err
+		}
+		if len(data) <= limit {
+			fits = mid
+		} else {
+			tooLarge = mid
+		}
+	}
+	if data, err = encode(redact.Truncate(message, fits)); err == nil && len(data) > limit {
+		return nil, fmt.Errorf("command ack without message has %d bytes, above the %d byte limit", len(data), limit)
+	}
+	return data, err
 }
 
 // ReportInventory posts a hardware inventory JSON payload to the CAPRF server.
@@ -962,7 +1007,8 @@ func classifyTransportError(err error, op string) (cause string, timeout bool, s
 	}
 }
 
-func (c *Client) postWithAuth(ctx context.Context, url, body string) error {
+func (c *Client) postWithAuth(ctx context.Context, url, body string, limit int) error {
+	body = redact.Truncate(callbackText(body), limit)
 	return c.withRetry(ctx, url, func() error {
 		return c.doPost(ctx, url, body)
 	})
@@ -1065,6 +1111,16 @@ func (c *Client) requireSecureEndpoint(rawURL, purpose string) error {
 	return fmt.Errorf("%w: %s requires HTTPS, got %s", errInsecureTransport, purpose, redacted)
 }
 
+// Body ceilings of the CAPRF provision server. It answers a larger callback
+// body with 413 and drops it.
+const (
+	statusBodyLimit = 16 << 10 // /status/* and /agent/*
+	logBodyLimit    = 64 << 10 // /log and /debug
+	// debugRecordLimit keeps a /debug part within the 4096 characters that
+	// CAPRF writes of each record.
+	debugRecordLimit = 4096
+)
+
 // callbackText makes body valid UTF-8 without NUL: CAPRF answers a text
 // callback that is not valid UTF-8 or holds NUL with 400 and drops it. Each
 // run of invalid bytes and each NUL becomes U+FFFD.
@@ -1072,10 +1128,31 @@ func callbackText(body string) string {
 	return strings.ReplaceAll(strings.ToValidUTF8(body, "\uFFFD"), "\x00", "\uFFFD")
 }
 
+// splitText cuts valid UTF-8 text into parts of at most limit bytes, limit
+// at least 4. A part ends after the last newline that fits, else at a rune
+// boundary.
+func splitText(text string, limit int) []string {
+	var parts []string
+	for len(text) > limit {
+		cut := strings.LastIndexByte(text[:limit], '\n') + 1
+		if cut == 0 {
+			cut = limit
+			for !utf8.RuneStart(text[cut]) {
+				cut--
+			}
+		}
+		parts = append(parts, text[:cut])
+		text = text[cut:]
+	}
+	return append(parts, text)
+}
+
+// doPost posts body, which postWithAuth made valid UTF-8 and bounded, as
+// text/plain.
 func (c *Client) doPost(ctx context.Context, url, body string) error {
 	redacted := redactedURL(url)
 	req, err := http.NewRequestWithContext(ctx, http.MethodPost, url,
-		strings.NewReader(callbackText(body)))
+		strings.NewReader(body))
 	if err != nil {
 		return fmt.Errorf("create request %s: %w", redacted, redactedURLError(url, err))
 	}

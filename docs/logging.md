@@ -77,7 +77,7 @@ service.
 |-------------|------|-------|--------|
 | Console (stderr of PID 1, `/dev/console`) | every log line | `LOG_LEVEL` | `LOG_FORMAT` |
 | `LOG_URL` | every log line, one HTTP POST per line, in order | `LOG_LEVEL` | always `[LEVEL] message key=value ...`, independent of `LOG_FORMAT` |
-| `DEBUG_URL` | the kernel ring buffer, once, after the vars file is read | not leveled | plain text |
+| `DEBUG_URL` | the kernel ring buffer, once, after the vars file is read, in parts of at most 4096 bytes | not leveled | plain text |
 | Active consoles (`/sys/class/tty/console/active`) | `BOOTY1` out-of-band status lines at each phase change, see `OOB_STATUS` | not leveled | fixed `BOOTY1 key=value` |
 | stdout | the start banner and the system summary (`ux.Captain`, `ux.SysInfo`), and a screen clear (`ESC[2J`, `utils.ClearScreen`) | not leveled | plain text |
 | stdout, stderr | output that does not go through slog: the image download progress (`\rDownloading... N MB complete`, `pkg/image` `tickerProgress`, ended by an empty line in the stream and qcow2 paths), `dd status=progress` of the partition copy (A/B and partition images), the output of the FRR daemon start (`frrinit.sh`, `systemctl`), and the rescue mode messages (`SSH daemon started ...`, `Mounted ...`, `Auto-mounted N disk(s) ...`) | not leveled | plain text |
@@ -584,7 +584,7 @@ and describe a new kind of message in [What each level logs](#what-each-level-lo
 - `firmware LLDP agent not disabled: no physical NICs`: `error`
 - `handoff failed after the network stop, setting the network up again`
 - `ignoring log setting`: `error`
-- `kernel log not sent to DEBUG_URL`: `reason`
+- `kernel log not fully sent to DEBUG_URL`: `reason`
 - `kernel module failed to load`: `error`, `module`
 - `kernel.panic not set`: `error`
 - `kernel.panic not set: cannot read the kernel command line`: `error`
