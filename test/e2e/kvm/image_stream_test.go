@@ -23,6 +23,10 @@ import (
 // guest memory (1024 MiB).
 const imageStreamPayloadMiB = 200
 
+// imageStreamMinSavedMiB is less than the payload: the peak is sampled, and
+// other guest memory moves by a few MiB between two boots.
+const imageStreamMinSavedMiB = imageStreamPayloadMiB * 9 / 10
+
 var peakUsedRe = regexp.MustCompile(`image step memory.*peak_used_mib=(\d+)`)
 
 // TestProvisionImageStreamQEMU provisions the same OS image as a staged
@@ -79,8 +83,8 @@ func TestProvisionImageStreamQEMU(t *testing.T) {
 
 	staged, streamed := peaks["qcow2 staged"], max(peaks["lz4 IMAGE_STREAM"], peaks["zstd IMAGE_STREAM"])
 	t.Logf("peak used RAM of the image step: qcow2 staged %d MiB, streamed at most %d MiB", staged, streamed)
-	if staged > 0 && streamed > 0 && staged-streamed < imageStreamPayloadMiB {
-		t.Errorf("streaming saved %d MiB, want at least the %d MiB payload", staged-streamed, imageStreamPayloadMiB)
+	if staged > 0 && streamed > 0 && staged-streamed < imageStreamMinSavedMiB {
+		t.Errorf("streaming saved %d MiB, want at least %d MiB of the %d MiB payload", staged-streamed, imageStreamMinSavedMiB, imageStreamPayloadMiB)
 	}
 
 	t.Run("qcow2 IMAGE_STREAM fails before the wipe", func(t *testing.T) {

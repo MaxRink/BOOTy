@@ -595,6 +595,16 @@ func withDiskPartition(t *testing.T, disk, dir, fstype string, f func(mnt string
 	run(t, "unmount "+part, "umount", mnt)
 }
 
+// maskUnattendedUpgrades masks unattended-upgrades in the image root mounted at
+// mnt. The checks power off seconds after the boot, and stopping that service
+// then sometimes hangs; systemd waits up to 30 minutes for it.
+func maskUnattendedUpgrades(t *testing.T, mnt string) {
+	t.Helper()
+	if err := os.Symlink("/dev/null", filepath.Join(mnt, "etc/systemd/system/unattended-upgrades.service")); err != nil {
+		t.Fatal(err)
+	}
+}
+
 // prepareModuleImage installs the check service and three test modules into
 // the root file system of the cloud image and returns the gzipped raw image
 // and the test modules (signed, unsigned, other key). extra runs with the
@@ -626,6 +636,7 @@ func prepareModuleImage(t *testing.T, osImage, dir string, extra ...func(mnt, ke
 		[]byte("SIGNED="+signed.name+"\nUNSIGNED="+unsigned.name+"\nOTHERKEY="+otherKey.name+"\n"))
 	writeImageFile(t, mnt, "usr/local/lib/booty-modsign-check.sh", []byte(modCheckScript))
 	writeImageFile(t, mnt, "etc/systemd/system/booty-modsign-check.service", []byte(modCheckUnit))
+	maskUnattendedUpgrades(t, mnt)
 	link := filepath.Join(mnt, "etc/systemd/system/multi-user.target.wants/booty-modsign-check.service")
 	if err := os.Symlink("/etc/systemd/system/booty-modsign-check.service", link); err != nil {
 		t.Fatal(err)

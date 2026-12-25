@@ -248,6 +248,7 @@ dracut --force --no-hostonly --tmpdir /run --add "crypt systemd-cryptsetup syste
 	--install "/etc/crypttab $libs" /run/uki-initrd.img `+kver)
 	luksWriteImageFile(t, mnt, "usr/local/lib/booty-luks-check.sh", []byte(ukiCheckScript), 0o755)
 	luksWriteImageFile(t, mnt, "etc/systemd/system/booty-luks-check.service", []byte(luksCheckUnit), 0o644)
+	maskUnattendedUpgrades(t, mnt)
 	if err := os.Symlink("/etc/systemd/system/booty-luks-check.service",
 		filepath.Join(mnt, "etc/systemd/system/multi-user.target.wants/booty-luks-check.service")); err != nil {
 		t.Fatal(err)
@@ -520,11 +521,21 @@ func (vm *ukiVM) provision(vars map[string]string, files map[string]string) []by
 	return out
 }
 
+// firmwareLostTPM is the kernel EFI stub's message when the firmware answers a
+// measurement with EFI_DEVICE_ERROR. On a busy runner OVMF sometimes gives up
+// on swtpm; PCR 11 then stays zero and the boot says nothing about the UKI.
+const firmwareLostTPM = "EFI stub: WARNING: Failed to measure data for event 1: 0x8000000000000007"
+
 // boot boots the installed system and returns its check report and whether
 // the passphrase prompt came (answered with key, to read the report).
 func (vm *ukiVM) boot(phase string, key []byte) (string, bool) {
 	out, prompted := runQEMUAnswerPrompt(vm.t, phase, vm.args("-net", "none"), luksPrompt, key, 10*time.Minute)
 	vm.logs = append(vm.logs, out)
+	if bytes.Contains(out, []byte(firmwareLostTPM)) {
+		vm.t.Logf("%s: the firmware lost the TPM2 before Linux started, booting once more", phase)
+		out, prompted = runQEMUAnswerPrompt(vm.t, phase+" (again)", vm.args("-net", "none"), luksPrompt, key, 10*time.Minute)
+		vm.logs = append(vm.logs, out)
+	}
 	return luksCheckReport(vm.t, phase, out), prompted
 }
 

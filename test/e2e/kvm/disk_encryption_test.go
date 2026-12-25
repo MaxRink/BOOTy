@@ -658,6 +658,7 @@ func prepareLUKSImage(t *testing.T, osImage, dir string, debs []string, layout l
 	luksWriteImageFile(t, mnt, "usr/local/lib/booty-luks-check.sh", []byte(luksCheckScript), 0o755)
 	luksWriteImageFile(t, mnt, "etc/systemd/system/booty-luks-check.service", []byte(luksCheckUnit), 0o644)
 	luksWriteImageFile(t, mnt, "etc/netplan/99-booty-e2e.yaml", []byte(luksNetplan), 0o600)
+	maskUnattendedUpgrades(t, mnt)
 	link := filepath.Join(mnt, "etc/systemd/system/multi-user.target.wants/booty-luks-check.service")
 	if err := os.Symlink("/etc/systemd/system/booty-luks-check.service", link); err != nil {
 		t.Fatal(err)
