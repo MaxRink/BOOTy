@@ -259,7 +259,8 @@ section of a release is:
 2. one line per commit since the previous tag, grouped by type, with a link
    to the PR. A line is left out when the Unreleased text already names its PR;
 3. the fragments in `changes/*.md`, each in the section that its front matter
-   names (see [changes/README.md](changes/README.md)).
+   names (see [changes/README.md](changes/README.md)). A fragment that the
+   notes of the previous tag already had, unchanged, is left out.
 
 `make changelog` prints the next release section. It needs git-cliff
 (`pipx install git-cliff==2.14.2`, or `GIT_CLIFF="uvx git-cliff@2.14.2" make
@@ -275,7 +276,8 @@ changelog`). The `Changelog Preview` CI job runs it on every PR and on `main`.
 2. Merge the release PR and tag the merge commit `vX.Y.Z`.
 3. `.github/workflows/release-v2.yml` uses the `## [X.Y.Z]` section of
    `CHANGELOG.md` as the GitHub release body. If the tag has no such section,
-   it generates the section from the commits since the previous tag.
+   it generates the section from the commits and fragments since the previous
+   tag. The section is then missing in `CHANGELOG.md` until somebody adds it.
 
 ### Documentation Checklist
 

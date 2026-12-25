@@ -4,8 +4,9 @@
 The section is the text in "## [Unreleased]" of CHANGELOG.md (written by hand
 before the changelog was generated; normally empty), plus one line per
 squash-merged commit since the last tag (git-cliff groups them, see
-cliff.toml), plus the notes in changes/*.md. A commit line is dropped when the
-Unreleased text already names its pull request.
+cliff.toml), plus the notes in changes/*.md that the last tag did not have in
+the same form. A commit line is dropped when the Unreleased text already names
+its pull request.
 
   changelog.py preview          print the section for the commits since the last tag
   changelog.py release VERSION  write it into CHANGELOG.md as VERSION, delete changes/*.md
@@ -90,11 +91,28 @@ def entry_line(scope, message):
     return f"- {message}"
 
 
-def read_fragments(directory=CHANGES):
-    """(section, text) for each changes/*.md except README.md."""
+def released_fragments(tag):
+    """{path: blob hash} of the changes/ files that the notes of tag had.
+
+    Empty for a tag with a section in CHANGELOG.md: its release commit deleted
+    what it released, so a fragment left in that tag was merged too late for it.
+    """
+    if find_section(git("show", f"{tag}:{CHANGELOG}"), tag.removeprefix("v")):
+        return {}
+    out = git("ls-tree", "-r", tag, "--", str(CHANGES))  # <mode> blob <hash>\t<path>
+    return {path: meta.split()[2] for meta, path in (line.split("\t") for line in out.splitlines())}
+
+
+def read_fragments(directory=CHANGES, released=None):
+    """(section, text) for each changes/*.md that is not in released as it is.
+
+    A tag cut without the release commit leaves its fragments behind.
+    """
     frags = []
     for path in sorted(directory.glob("*.md")):
         if path.name == "README.md":
+            continue
+        if released and released.get(path.as_posix()) == git("hash-object", str(path)):
             continue
         m = re.match(r"---\n(.*?)\n---\n(.*)", path.read_text(), re.S)
         section = re.search(r"^section:\s*(.+?)\s*$", m.group(1), re.M) if m else None
@@ -152,10 +170,12 @@ def unreleased(text):
     return span
 
 
-def generate(rng):
+def generate(tag, head):
+    """The section for the commits and fragments in head that tag does not have."""
     text = CHANGELOG.read_text()
     start, end = unreleased(text)
-    return render(text[start:end].strip(), commit_entries(rng), read_fragments())
+    fragments = read_fragments(released=released_fragments(tag))
+    return render(text[start:end].strip(), commit_entries(f"{tag}..{head}"), fragments)
 
 
 def release(version, body, text, today):
@@ -177,10 +197,10 @@ def release(version, body, text, today):
 def main(argv):
     cmd = argv[1] if len(argv) > 1 else "preview"
     if cmd == "preview":
-        print(generate(f"{last_tag('HEAD')}..HEAD"))
+        print(generate(last_tag("HEAD"), "HEAD"))
     elif cmd == "release" and len(argv) == 3:
         version = argv[2].removeprefix("v")
-        body = generate(f"{last_tag('HEAD')}..HEAD")
+        body = generate(last_tag("HEAD"), "HEAD")
         today = datetime.datetime.now(datetime.timezone.utc).date().isoformat()
         CHANGELOG.write_text(release(version, body, CHANGELOG.read_text(), today))
         for path in CHANGES.glob("*.md"):
@@ -191,7 +211,7 @@ def main(argv):
         text = CHANGELOG.read_text()
         span = find_section(text, tag.removeprefix("v"))
         # A tag cut without the release commit gets its section generated.
-        print(text[span[0]:span[1]].strip() if span else generate(f"{last_tag(tag + '^')}..{tag}"))
+        print(text[span[0]:span[1]].strip() if span else generate(last_tag(tag + "^"), tag))
     else:
         sys.exit(__doc__)
 

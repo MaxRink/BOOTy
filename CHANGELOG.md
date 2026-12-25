@@ -15,6 +15,445 @@ notes and the history of each tag.
 
 ## [Unreleased]
 
+## [0.2.0-rc.24] - 2026-12-25
+
+### Behaviour changes in all modes
+
+- The bodies of the `text/plain` callbacks (`INIT_URL`, `SUCCESS_URL`,
+  `ERROR_URL`, `REBOOT_URL`, `LOG_URL`, `DEBUG_URL`, `HEARTBEAT_URL`) are
+  valid UTF-8 without NUL: BOOTy replaces each run of invalid bytes and
+  each NUL with U+FFFD. A CAPRF that answers other bodies with `400` keeps
+  the failure reason. Command output quoted in a message is cut on a
+  character boundary and ends in `...` instead of `...(truncated)`. The
+  limit now includes the marker, so a cut keeps at least three fewer bytes
+  of output (#1005).
+- Each `text/plain` callback body fits the CAPRF body ceiling of its route,
+  which answers a larger body with `413`. A status or heartbeat body above
+  16 KiB and a `LOG_URL` body above 64 KiB are cut on a character boundary
+  and end in `...`. `DEBUG_URL` receives the kernel log in POSTs of at
+  most 4096 bytes, in order, each ending at a line end where one fits:
+  CAPRF logs the first 4096 characters of each `/debug` body. Before a
+  handoff or the rescue shell, BOOTy waits for a running kernel log upload,
+  at most until 30 seconds after it started. The JSON body
+  of `/agent/commands/ack` is at most 16 KiB after encoding; a longer
+  `message` is cut on a character boundary and ends in `...`. An ACK whose
+  `id` and `status` alone exceed 16 KiB is not sent (#1006).
+- The UEFI boot image of the ISOs carries the Debian-signed GRUB
+  `1+2.12+9+deb13u4` (SBAT `grub,7`), which fixes CVE-2025-54770,
+  CVE-2025-54771, CVE-2025-61661 to CVE-2025-61664 and CVE-2026-97876
+  (serial MMIO Secure Boot bypass). The ISO build failed with the pin
+  `1+2.12+9+deb13u2`, which trixie no longer carries (#1007).
+- `SECUREBOOT_SIGNING=per-host`: the allow list of the UKI `.cmdline`
+  takes the kernel parameters of the T-CaaS compute profiles:
+  `rcu_nocb_poll` and `nosoftlockup` as bare flags, `pci` with the options
+  `realloc` and `assign-busses` only, and `systemd.unified_cgroup_hierarchy`
+  and `audit` with `0` or `1` only. Other values of these names are refused
+  also with `UKI_CMDLINE_POLICY=warn`. Values stay unquoted: send
+  `isolcpus=2-15`, not `isolcpus='2-15'`, which is refused (#989).
+
+### Features
+
+- provision: allow the T-CaaS compute-profile parameters in the UKI .cmdline ([#990](https://github.com/telekom/BOOTy/pull/990))
+
+### Fixes
+
+- iso: pin the Debian-signed GRUB to 2.12-9+deb13u4 ([#1007](https://github.com/telekom/BOOTy/pull/1007))
+- image: wait for the range workers when a download closes ([#1020](https://github.com/telekom/BOOTy/pull/1020))
+- oob: do not lose the BOOTY1 line on a busy console ([#1023](https://github.com/telekom/BOOTy/pull/1023))
+- caprf: send callback text as valid UTF-8 without NUL ([#1005](https://github.com/telekom/BOOTy/pull/1005))
+- caprf: keep callback bodies within the CAPRF body ceilings ([#1006](https://github.com/telekom/BOOTy/pull/1006))
+
+### CI, build and tests
+
+- dependabot: hold bart 0.31 until the GoBGP fork supports it ([#1017](https://github.com/telekom/BOOTy/pull/1017))
+- kvm: give the mok-enroll boot 8 minutes ([#1019](https://github.com/telekom/BOOTy/pull/1019))
+- image: close late idle connections in the range reader test ([#1018](https://github.com/telekom/BOOTy/pull/1018))
+- kvm: boot the xHCI ISO without KVM after repeated firmware hangs ([#1022](https://github.com/telekom/BOOTy/pull/1022))
+- show what pull requests change with Projections v0.12.0 ([#1024](https://github.com/telekom/BOOTy/pull/1024))
+- kvm: fix four causes of flaky KVM jobs ([#1025](https://github.com/telekom/BOOTy/pull/1025))
+
+### Dependencies
+
+- bump golang.org/x/vuln from 1.9.0 to 1.11.0 in /hack/tools ([#1012](https://github.com/telekom/BOOTy/pull/1012))
+- bump the go-minor-patch group with 25 updates ([#1021](https://github.com/telekom/BOOTy/pull/1021))
+- bump the actions group across 1 directory with 7 updates ([#1014](https://github.com/telekom/BOOTy/pull/1014))
+- bump Go to 1.27.5 ([#1016](https://github.com/telekom/BOOTy/pull/1016))
+
+## [0.2.0-rc.23] - 2026-11-18
+
+### Breaking changes
+
+- rescue: hardened dropbear build, Ed25519 key-only rescue SSH, several keys ([#960](https://github.com/telekom/BOOTy/pull/960))
+- rescue: BOOTy rescue SSH server with opkssh logins, replacing dropbear ([#966](https://github.com/telekom/BOOTy/pull/966))
+- BOOTy serves rescue SSH itself; the ramdisk no longer ships `dropbear`
+  (#961). The behavior of the hardened dropbear setup stays: key-only once a
+  key is set, password login only without (yescrypt, sha512crypt,
+  sha256crypt, bcrypt and md5crypt hashes), several keys, the
+  `authorized_keys` options dropbear honours, PTY, commands, signals, the
+  hardened algorithms and the 15 minute idle timeout. Not kept:
+  `sntrup761x25519-sha512` key exchange (clients fall back to
+  `mlkem768x25519-sha256` or `curve25519-sha256`) and keys with
+  `verify-required`, which are refused. The `DROPBEAR_HARDENED` build
+  argument is gone: `RESCUE_SSH_HARDENED=false` now also allows RSA keys,
+  an RSA host key, group14 and HMAC-SHA1 at runtime.
+- Rescue SSH accepts opkssh (OpenID Connect) logins.
+  `RESCUE_SSH_OPK_PROVIDERS` and `RESCUE_SSH_OPK_POLICY` take the opkssh
+  `providers` and `auth_id` rows; the server verifies the PK Token against
+  them (JWKS over the BOOTy HTTPS client) and still accepts the
+  `RESCUE_SSH_PUBKEY` keys. Standby payloads and deploy archives cannot
+  change the two keys. The micro flavor builds with `no_opkssh`.
+- The rescue SSH server is hardened. `dropbear` is built from the pinned
+  Debian trixie source without `diffie-hellman-group14-sha256`, RSA keys and
+  SFTP, uses an Ed25519 host key, and refuses password login once
+  `RESCUE_SSH_PUBKEY` holds a key, local and remote port forwarding, and
+  sessions idle for 15 minutes. RSA keys in `RESCUE_SSH_PUBKEY` no longer
+  work; use Ed25519 or ECDSA keys. `RESCUE_PASSWORD_HASH` gives SSH password
+  login only when no key is set. `RESCUE_SSH_HARDENED=false` restores the old
+  runtime behaviour, `--build-arg DROPBEAR_HARDENED=false` the old algorithms,
+  both for the transition only.
+- `RESCUE_SSH_PUBKEY` accepts several keys separated by `;`. Malformed
+  entries are logged and skipped; with only malformed entries SSH refuses
+  password login too. A `;` inside a quoted option does not split.
+- A standby command payload or deploy archive can no longer change
+  `RESCUE_SSH_PUBKEY`, `RESCUE_PASSWORD_HASH` or `RESCUE_SSH_HARDENED`: a
+  failed command drops to the rescue login of `/deploy/vars`.
+
+### Behaviour changes in all modes
+
+- Rescue SSH with opkssh: the certificate principals no longer name the
+  login user; `RESCUE_SSH_OPK_POLICY` alone decides, as in opkssh. A
+  certificate from `opkssh login` (principal `opkssh-wildcard`) now logs in
+  as `root`; before, only one that named `root` did. A certificate without
+  principals, from opkssh before the OpenSSH 10.3 fix, is refused, as
+  OpenSSH 10.3 and golang.org/x/crypto v0.59.0 do (#984).
+- GoBGP mode parses `EVPN_RD`, `EVPN_RT_IMPORT`, `EVPN_RT_EXPORT`, `vpn_rt`
+  and the `frr.conf` `rd` and `route-target` values with GoBGP's
+  `ParseRouteDistinguisher` and `ParseRouteTarget` (#871). Every value that
+  BOOTy accepted before is still accepted with the same result, and the
+  out-of-range values that BOOTy rejected stay rejected. New: an AS number
+  in asdot form (`1.100:5`, the 4-byte AS 65636) is accepted like in FRR (`0.100` is AS 100, a 2-octet AS as in FRR).
+
+### Features
+
+- disk: DISK_ENCRYPTION_STATUS_TOKEN for the enrollment status callback ([#959](https://github.com/telekom/BOOTy/pull/959))
+- uki: per-host kernel parameters in the signed UKI and atomic install ([#970](https://github.com/telekom/BOOTy/pull/970))
+- provision: log the result of the UKI install ([#975](https://github.com/telekom/BOOTy/pull/975))
+- provision: apply the image's Secure Boot dbx updates before the PCR 7 binding ([#977](https://github.com/telekom/BOOTy/pull/977))
+- uki: allow list for per-host kernel parameters in the signed UKI ([#987](https://github.com/telekom/BOOTy/pull/987))
+- image: opt-in IMAGE_COSIGN_REQUIRE_OCI to refuse non-OCI sources under a cosign policy ([#986](https://github.com/telekom/BOOTy/pull/986))
+
+### Fixes
+
+- disk: support dracut 060 (Ubuntu 24.04) and add KVM scenario disk-encryption-ubuntu-24.04 ([#962](https://github.com/telekom/BOOTy/pull/962))
+- disk: keep key slot 1 unless the initramfs unlocked the root with the TPM2 ([#964](https://github.com/telekom/BOOTy/pull/964))
+- disk: keep the enrollment key when luksDump fails in phase 2 ([#978](https://github.com/telekom/BOOTy/pull/978))
+- disk: keep the UKI enrollment unit enabled when luksDump fails ([#982](https://github.com/telekom/BOOTy/pull/982))
+- rescue: check opkssh certificates against their own principals ([#985](https://github.com/telekom/BOOTy/pull/985))
+
+### Docs
+
+- disk: describe the erase tools of the release initramfs per media type ([#958](https://github.com/telekom/BOOTy/pull/958))
+- logging: fields per message and a personal-data section ([#980](https://github.com/telekom/BOOTy/pull/980))
+
+### Dependencies
+
+- bump go.opentelemetry.io/otel/trace ([#971](https://github.com/telekom/BOOTy/pull/971))
+- bump the go-minor-patch group across 1 directory with 11 updates ([#983](https://github.com/telekom/BOOTy/pull/983))
+
+### Maintenance
+
+- network: parse RDs and RTs with GoBGP's parsers ([#988](https://github.com/telekom/BOOTy/pull/988))
+
+### Upgrade notes for CAPRF
+
+- New opt-in vars key `IMAGE_COSIGN_REQUIRE_OCI` (default `false`, YAML
+  `provision.image.cosignRequireOCI`). With a cosign policy set, an image or
+  sysext source that is not `oci://` fails `verify-image` (status
+  `BOOTY-IMG-001`) and dry-run before any disk is touched, instead of being accepted with
+  its checksum. Like the other cosign options, a standby payload or deploy
+  archive can not change it (#955).
+- Disk encryption (`DISK_ENCRYPTION=luks2-tpm2`): phase 2 of the TPM2
+  enrollment removes key slot 1 only after a boot whose initramfs opened the
+  root with the TPM2 (#963). A boot that a passphrase or the recovery key
+  opened keeps slot 1, posts the new status `tpm2-initrd-unlock-failed` to
+  `DISK_ENCRYPTION_STATUS_URL` and tries again on the next boot.
+  `DISK_ENCRYPTION_SKIP_INITRD_UNLOCK_CHECK=true` restores the old behaviour
+  (transitional).
+- Disk encryption (`DISK_ENCRYPTION=luks2-tpm2`): when `cryptsetup luksDump`
+  fails in phase 2 of the TPM2 enrollment, key slot 1 and the enrollment key
+  now stay, the unit posts the new status `luks-dump-failed` to
+  `DISK_ENCRYPTION_STATUS_URL` and tries again on the next boot (#967).
+  Before, a failed `luksDump` before the slot 1 check counted as "slot 1 is
+  gone" and the key was shredded.
+- Disk encryption (`DISK_ENCRYPTION=luks2-tpm2-uki`,
+  `SECUREBOOT_SIGNING=per-host`): the per-host kernel parameters that go
+  into the signed UKI `.cmdline` are checked against an allow list of
+  names (#972): `console`, `ds`, `ci.datasource`, `hugepages`,
+  `hugepagesz`, `default_hugepagesz`, `isolcpus`, `nohz_full`, `rcu_nocbs`,
+  `irqaffinity`, `iommu`, `intel_iommu`, `amd_iommu`, `net.ifnames`,
+  `biosdevname`, `transparent_hugepage`, `numa_balancing`, and
+  `mitigations=auto` or `mitigations=auto,nosmt`. The IOMMU names take
+  only options that keep DMA protection on: `intel_iommu=off`,
+  `amd_iommu=off`, `iommu=off`, `iommu=soft`, `intel_iommu=igfx_off` and
+  the like are refused; `iommu=pt` and `intel_iommu=on` are allowed. The new
+  `UKI_CMDLINE_POLICY` defaults to `warn`: another name is logged at WARN
+  and listed in `secureBoot.uki.cmdlineNotAllowed` of the provisioning
+  report. `enforce` refuses it before any key is made. **The default
+  becomes `enforce` in the next minor release**: move the parameters that
+  the reports list into the image `.cmdline`. The names refused before stay
+  refused in both modes, and `mitigations` with any other value
+  (`mitigations=off`), an IOMMU option that turns it off, the runlevels
+  `2` to `5`, a cloud-init seed in `ds`/`ci.datasource`, `cc:`,
+  `cloud-config-url` and `url` are now refused. A standby payload or deploy archive
+  can not change `UKI_CMDLINE_POLICY`.
+- `MACHINE_EXTRA_KERNEL_PARAMS` and `EXTRA_KERNEL_PARAMS` may contain
+  commas (`isolcpus=1,3`, `mitigations=auto,nosmt`), in all modes (#972).
+- Disk encryption (`DISK_ENCRYPTION=luks2-tpm2-uki`): when `cryptsetup
+  luksDump` fails in the first-boot enrollment, the unit now logs
+  `luks-dump-failed`, fails and stays enabled, so the next boot tries again
+  (#981). Before, a failed `luksDump` after the TPM2 enrollment skipped the
+  wipe of key slot 1 and disabled the unit, which left the empty passphrase
+  on the volume.
+- Opt-in LUKS2 + TPM2 disk encryption (`DISK_ENCRYPTION=luks2-tpm2`, see
+  `docs/disk-encryption.md`, #939). Without it nothing changes. With it the
+  provisioner must serve `DISK_ENCRYPTION_RECOVERY_KEY_URL` over HTTPS:
+  BOOTy posts `{"hostname","device","luksUUID","keySlot","recoveryKey"}`
+  with the bearer token before it formats the partition, follows no
+  redirect and fails the run on any answer other than 2xx. The endpoint
+  stores (escrows) the key. Optional `DISK_ENCRYPTION_STATUS_URL` receives
+  `tpm2-bound`, `slot1-removed` or `failed` from the installed system with
+  the bearer token `DISK_ENCRYPTION_STATUS_TOKEN`, which is required with
+  the status URL: issue a token that can post this status only, as it stays
+  on the host until the enrollment ends.
+  `DISK_ENCRYPTION_STATUS_REUSE_PROVISIONING_TOKEN=true` sends the
+  provisioning token instead (transitional).
+  BOOTy reboots through the firmware instead of kexec, refuses
+  `SKIP_TLS_VERIFY` (also the `CAPRF_LEGACY_COMPAT` preset), needs Secure
+  Boot in user mode, and the provisioner must turn Secure Boot on for the
+  binding. Standby payloads and deploy archives cannot change these keys.
+- With `DISK_ENCRYPTION`, BOOTy now appends the signed `KEK`, `db` and
+  `dbx` updates of the image (`/usr/share/secureboot/updates`, what
+  `secureboot-db` applies on the first boot) to the firmware before the
+  reboot (step `apply-secureboot-updates`, #976). The first boot then binds
+  the volume to the final PCR 7, and the second boot unlocks without the
+  recovery key on hosts whose `dbx` is older than the image's. A firmware
+  refusal is a warning; an unreadable update file or variable fails the
+  run with `BOOTY-EFI-013`. `SECUREBOOT_APPLY_DBX_UPDATES=false` turns it
+  off; like the `DISK_ENCRYPTION*` keys, a standby command payload or
+  deploy archive cannot change it.
+
+## [0.2.0-rc.22] - 2026-11-15
+
+### Breaking changes
+
+- transport: trust extra root CAs from CA_BUNDLE_FILE ([#927](https://github.com/telekom/BOOTy/pull/927))
+
+### Behaviour changes in all modes
+
+- New `LOG_LEVEL` (`debug`, `info`, `warn`/`warning`, `error`) and
+  `LOG_FORMAT` (`text`, `json`) vars keys, also read from the kernel command
+  line. The defaults `info` and `text` keep the current output. `LOG_LEVEL`
+  applies to the console and to `LOG_URL`; an invalid value logs a warning
+  and uses the default, it does not stop the run. The console log lines are
+  now redacted (secret attribute keys, tokens, keys and credentials in the
+  text) also without `LOG_URL`.
+  `booty-esp-sync` gets `--log-level` and `--log-format` (env `LOG_LEVEL`,
+  `LOG_FORMAT`; an invalid value falls back with a warning) and now logs its
+  fatal error as an `ERROR` line (`booty-esp-sync failed error=...`) instead
+  of the bare error text.
+  [docs/logging.md](docs/logging.md) documents what each level logs.
+- Seeding a data partition (system-ab `AB_DATA_PARTITIONS`, and now every
+  `PARTITION_LAYOUT` mountpoint other than `/` and `/boot/efi`) copies the
+  extended attributes of files and directories, so POSIX ACLs, file
+  capabilities and security labels are kept. A data filesystem that cannot
+  store an attribute of the source now fails the seed instead of dropping it.
+  Outside A/B mode, `PARTITION_LAYOUT` accepts any clean, unique mountpoint
+  except `/boot` and paths below it other than `/boot/efi`, `/etc`,
+  `/etc/booty`, `/proc`, `/sys`, `/dev` and `/run`; `vfat` only for
+  `/boot/efi` (partition layout mountpoints PR).
+- Outside A/B mode, `install-efi-fallback` now puts BOOTy's removable
+  fallback loader on the new ESP of a `PARTITION_LAYOUT`, as in A/B mode.
+  Before, the ESP stayed empty because only the image root is written.
+- A successful provision writes a provisioning report to
+  `/etc/booty/provision.json` in the installed OS (new step
+  `write-provision-report`, failure code `BOOTY-OS-016`) and sends it as a
+  `provisioning report` log line to `LOG_URL`. The file is best effort: a
+  failed write logs a warning. `PROVISION_REPORT_PATH` changes the path;
+  `none` writes no file. See
+  [docs/provisioning-report.md](docs/provisioning-report.md).
+
+### Features
+
+- image: opt-in HTTP resume and parallel ranged downloads ([#907](https://github.com/telekom/BOOTy/pull/907))
+- disk: seed and mount every PARTITION_LAYOUT mountpoint, load layouts from a URL or the image ([#904](https://github.com/telekom/BOOTy/pull/904))
+- provision: write a structured provisioning report ([#900](https://github.com/telekom/BOOTy/pull/900))
+- image: verify cosign signatures of OCI images and sysexts ([#921](https://github.com/telekom/BOOTy/pull/921))
+- image: IMAGE_FOLLOW_REDIRECTS to refuse redirects of image requests ([#928](https://github.com/telekom/BOOTy/pull/928))
+- disk: opt-in LUKS2 + TPM2 disk encryption bound to PCR 7+14 on the first Secure Boot boot ([#939](https://github.com/telekom/BOOTy/pull/939))
+- image: verify keyless cosign signatures offline against a Sigstore trusted root ([#933](https://github.com/telekom/BOOTy/pull/933))
+- disk: crypto-erase LUKS2 headers at deprovision ([#948](https://github.com/telekom/BOOTy/pull/948))
+- logging: configurable log level and format with a per-level log reference ([#926](https://github.com/telekom/BOOTy/pull/926))
+- disk: LUKS2 on the LVM physical volume of VG tcaas ([#947](https://github.com/telekom/BOOTy/pull/947))
+- secureboot: sign out-of-tree modules with a per-host key and enroll it unattended ([#935](https://github.com/telekom/BOOTy/pull/935))
+- disk: boot a signed UKI and bind LUKS2 to PCR 7 and a signed PCR 11 policy ([#944](https://github.com/telekom/BOOTy/pull/944))
+- secureboot: experimental per-host signed module sysext for dm-verity roots ([#941](https://github.com/telekom/BOOTy/pull/941))
+
+### Fixes
+
+- release: name released files in split SHA256SUMS and sign them ([#914](https://github.com/telekom/BOOTy/pull/914))
+- network: drop router advertisements with zero-length options ([#915](https://github.com/telekom/BOOTy/pull/915))
+- gobgp: cap the session keepalive at a third of the hold time ([#916](https://github.com/telekom/BOOTy/pull/916))
+- dhcp4: end a kept lease at its expiry while SELECTING ([#917](https://github.com/telekom/BOOTy/pull/917))
+- dhcp6: end the lease when a REPLY gives it valid lifetime 0 ([#918](https://github.com/telekom/BOOTy/pull/918))
+- dhcp6: apply SOL_MAX_RT and INF_MAX_RT and delay the first SOLICIT ([#919](https://github.com/telekom/BOOTy/pull/919))
+
+### CI, build and tests
+
+- kvm: boot the ISO USB cases from an EHCI stick ([#911](https://github.com/telekom/BOOTy/pull/911))
+- initramfs: check reproducibility across checkouts and flavors ([#913](https://github.com/telekom/BOOTy/pull/913))
+- ramdisk: ship mok-enroll.efi for unattended MOK enrollment ([#940](https://github.com/telekom/BOOTy/pull/940))
+
+### Docs
+
+- network: record an RFC compliance audit of the networking stack ([#763](https://github.com/telekom/BOOTy/pull/763))
+
+### Dependencies
+
+- bump golang.org/x/sync ([#912](https://github.com/telekom/BOOTy/pull/912))
+- bump the go-minor-patch group with 3 updates ([#922](https://github.com/telekom/BOOTy/pull/922))
+- bump github.com/zcalusic/sysinfo ([#923](https://github.com/telekom/BOOTy/pull/923))
+- bump the go-minor-patch group across 1 directory with 3 updates ([#924](https://github.com/telekom/BOOTy/pull/924))
+- bump Go to 1.27.4 and upgrade dependencies ([#925](https://github.com/telekom/BOOTy/pull/925))
+
+### Upgrade notes for CAPRF
+
+- Keyless cosign verification: `IMAGE_COSIGN_TRUSTED_ROOT`,
+  `IMAGE_COSIGN_IDENTITY_REGEXP` and `IMAGE_COSIGN_OIDC_ISSUER` (and the same
+  `SYSEXT_COSIGN_*` options) check a Fulcio/Rekor signature of `oci://`
+  sources offline against a Sigstore `trusted_root.json` in the ramdisk,
+  before the wipe. With keys as well, either kind of signature is accepted.
+  All are unset by default. BOOTy reads bundles v0.1 to v0.3 (the DSSE statement of
+  `cosign sign`; as in cosign, a message signature bundle does not sign an
+  image) attached as OCI referrers and the cosign 2 `.sig` tag, with Rekor
+  v1 entries (SET, inclusion proof) or Rekor v2 entries (`hashedrekord` 0.0.2,
+  checkpoint) and RFC 3161 timestamps of the trusted root's timestamp
+  authorities. A Rekor v2 signature needs a timestamp: the certificate is
+  checked at every verified time and needs at least one.
+- A standby command payload can no longer change `IMAGE_COSIGN_PUBKEYS`,
+  `SYSEXT_COSIGN_PUBKEYS` or the new keyless options; such a payload is
+  refused like one that changes the transport. Under a cosign policy of the
+  vars file (keys or keyless, also since #921) it can no longer add an image
+  or sysext source that is not `oci://` or change the checksum
+  (`IMAGE_CHECKSUM*`, the layer `sha256`) of such a source, which would have
+  replaced the signed image with one checked only by the payload's checksum.
+  Dropping such a source, or switching to another `oci://` source, which is
+  verified, still works.
+- A deploy archive payload is held to the same rules: its `deploy/vars` must
+  keep the cosign options of `/deploy/vars` (an archive without them was
+  able to clear the policy), and an archive that writes a configured cosign
+  key or trusted root path is refused. Standby reads the cosign keys and
+  trusted roots once at start and verifies only against these copies, so a
+  command can not swap the trust material; a key or root path that was not
+  configured at start fails. Trust paths are compared with their symlinks
+  resolved.
+- Under a cosign policy, with `PROVISIONER_FILES_TARGET=ramdisk`, the copy of
+  an archive's `deploy/file-system` over the ramdisk is limited to
+  `etc/hosts`, `etc/resolv.conf`, `CA_BUNDLE_FILE` and `etc/ssl`/`etc/pki`;
+  an archive with other files there is refused (they could replace a tool
+  or BOOTy itself, or a docker credential helper, and so run code in the
+  verifying process). Without a policy the copy is unrestricted as before.
+  With `INSECURE_TRANSPORT` or `SKIP_TLS_VERIFY`, an archive `etc/hosts` can
+  redirect the bearer token; do not combine them.
+- Hard deprovisioning (`deprovision`, `hard`) and `decommission` now
+  crypto-erase every LUKS2 header on the disks they wipe before the wipe
+  (`cryptsetup luksErase`, then zeros over both header copies and the
+  keyslots area, #948): the escrowed recovery key opens nothing afterwards. A
+  host without LUKS2 runs no tool. A failure, also a damaged LUKS2 header,
+  fails the run with `BOOTY-DSK-029`, also in `decommission`, which
+  otherwise does not stop on disk errors. `DEPROVISION_CRYPTO_ERASE=false`
+  skips the step; a standby payload or deploy archive cannot set it. The
+  success status names the erased devices (`; crypto-erased: /dev/sda2
+  luksUUID=…`): the consumer of `DISK_ENCRYPTION_RECOVERY_KEY_URL` can
+  invalidate the escrowed key by that UUID. BOOTy sends nothing to the
+  recovery key URL at deprovision; it has no call for that.
+- `DISK_ENCRYPTION=luks2-tpm2` supports images with the root on LVM
+  (#945): BOOTy formats the physical volume of VG `tcaas` with LUKS2 and
+  writes it into the opened volume, so no LVM data reaches the disk in
+  plain text. The image needs `lvm2`, the ramdisk `lvm`. The kernel
+  command line gets `rd.luks.uuid=<luks uuid> rd.lvm.vg=tcaas`; recovery
+  key escrow, the PCR 7+14 enrollment and the locked keys are unchanged.
+  The logical volumes keep the sizes of the image; the space of the grown
+  disk stays free in VG `tcaas`.
+- Opt-in signed UKI boot with a signed PCR 11 policy
+  (`DISK_ENCRYPTION=luks2-tpm2-uki`, `SECUREBOOT_SIGNING=per-host|ci`, see
+  `docs/disk-encryption.md#signed-uki-and-pcr-11`). The image must be a
+  cosign-verified `oci://` image with one UKI at `/EFI/Linux/*.efi` on the
+  ESP and the manifest annotation `com.github.telekom.booty.uki.sha256`.
+  With `per-host` the provisioner must enroll the reported certificate
+  (`secureBoot.uki.cert`) in `db` before it turns Secure Boot on. The UKI
+  mode needs `MODULE_SIGNING_ENROLLMENT=external`: the UKI boots without
+  shim, so no `MokList` reaches the kernel. Nothing changes with the
+  defaults (#944).
+- Opt-in LUKS2 + TPM2 disk encryption (`DISK_ENCRYPTION=luks2-tpm2`, see
+  `docs/disk-encryption.md`, #939). Without it nothing changes. With it the
+  provisioner must serve `DISK_ENCRYPTION_RECOVERY_KEY_URL` over HTTPS:
+  BOOTy posts `{"hostname","device","luksUUID","keySlot","recoveryKey"}`
+  with the bearer token before it formats the partition, follows no
+  redirect and fails the run on any answer other than 2xx. The endpoint
+  stores (escrows) the key. Optional `DISK_ENCRYPTION_STATUS_URL` receives
+  `tpm2-bound`, `slot1-removed` or `failed` from the installed system.
+  BOOTy reboots through the firmware instead of kexec, refuses
+  `SKIP_TLS_VERIFY` (also the `CAPRF_LEGACY_COMPAT` preset), needs Secure
+  Boot in user mode, and the provisioner must turn Secure Boot on for the
+  binding. Standby payloads and deploy archives cannot change these keys.
+
+## [0.2.0-rc.21] - 2026-11-09
+
+### Fixes
+
+- dhcp: send the server identifier in DHCPRELEASE and never send option 57 below 576 ([#908](https://github.com/telekom/BOOTy/pull/908))
+
+### Performance
+
+- image: skip zero and unchanged blocks in whole-disk writes ([#906](https://github.com/telekom/BOOTy/pull/906))
+
+### CI, build and tests
+
+- kvm: add a layered-layout fixture and kvm-matrix scenario ([#901](https://github.com/telekom/BOOTy/pull/901))
+- initramfs: make the initramfs build reproducible ([#902](https://github.com/telekom/BOOTy/pull/902))
+- release: publish CycloneDX and SPDX SBOMs of the ramdisk content ([#903](https://github.com/telekom/BOOTy/pull/903))
+- release: attest the ramdisk SBOMs of release files and OCI artifacts ([#905](https://github.com/telekom/BOOTy/pull/905))
+
+## [0.2.0-rc.20] - 2026-11-09
+
+### Fixes
+
+- dhcp6: remove the address before sending the Release (RFC 8415 18.2.7) ([#892](https://github.com/telekom/BOOTy/pull/892))
+
+### CI, build and tests
+
+- track govulncheck via a go tool directive ([#893](https://github.com/telekom/BOOTy/pull/893))
+- docker: pin base images by digest and group digest updates ([#888](https://github.com/telekom/BOOTy/pull/888))
+- kvm: run KVM matrix on ubuntu-latest with a v3-capable guest CPU ([#886](https://github.com/telekom/BOOTy/pull/886))
+- release: attest build provenance for release images and files ([#890](https://github.com/telekom/BOOTy/pull/890))
+- gate: ignore a cancelled run when another run of it exists ([#899](https://github.com/telekom/BOOTy/pull/899))
+
+### Docs
+
+- proposal: record the ramdisk split decision (option 2, #782) ([#779](https://github.com/telekom/BOOTy/pull/779))
+- add SECURITY.md with private vulnerability reporting ([#891](https://github.com/telekom/BOOTy/pull/891))
+- network: record the kindmetal acceptance against the legacy ramdisk ([#887](https://github.com/telekom/BOOTy/pull/887))
+
+### Dependencies
+
+- bump github.com/spf13/pflag ([#882](https://github.com/telekom/BOOTy/pull/882))
+- add a Dependabot cooldown for version updates ([#889](https://github.com/telekom/BOOTy/pull/889))
+- bump the actions group with 3 updates ([#897](https://github.com/telekom/BOOTy/pull/897))
+- bump github.com/docker/cli ([#896](https://github.com/telekom/BOOTy/pull/896))
+- track containerlab lab images with Dependabot ([#894](https://github.com/telekom/BOOTy/pull/894))
+- group Dependabot security updates ([#898](https://github.com/telekom/BOOTy/pull/898))
+- bump golang.org/x/vuln from 1.8.0 to 1.9.0 in /hack/tools ([#895](https://github.com/telekom/BOOTy/pull/895))
+
 ## [0.2.0-rc.19] - 2026-11-07
 
 ### Behaviour changes in all modes
@@ -2188,7 +2627,12 @@ First release: CAPRF provisioning agent with FRR/EVPN and GoBGP networking.
 - gobgp: Extract constants, add tests, update README (#22)
 - Modernize CI, testing, and codebase (#1)
 
-[Unreleased]: https://github.com/telekom/BOOTy/compare/v0.2.0-rc.19...HEAD
+[Unreleased]: https://github.com/telekom/BOOTy/compare/v0.2.0-rc.24...HEAD
+[0.2.0-rc.24]: https://github.com/telekom/BOOTy/releases/tag/v0.2.0-rc.24
+[0.2.0-rc.23]: https://github.com/telekom/BOOTy/releases/tag/v0.2.0-rc.23
+[0.2.0-rc.22]: https://github.com/telekom/BOOTy/releases/tag/v0.2.0-rc.22
+[0.2.0-rc.21]: https://github.com/telekom/BOOTy/releases/tag/v0.2.0-rc.21
+[0.2.0-rc.20]: https://github.com/telekom/BOOTy/releases/tag/v0.2.0-rc.20
 [0.2.0-rc.19]: https://github.com/telekom/BOOTy/releases/tag/v0.2.0-rc.19
 [0.2.0-rc.18]: https://github.com/telekom/BOOTy/releases/tag/v0.2.0-rc.18
 [0.2.0-rc.17]: https://github.com/telekom/BOOTy/releases/tag/v0.2.0-rc.17
