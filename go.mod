@@ -13,12 +13,12 @@ require (
 	github.com/klauspost/compress v1.21.0
 	github.com/mdlayher/packet v1.2.0
 	github.com/openpubkey/openpubkey v0.30.1
-	github.com/openpubkey/opkssh v0.20.0
+	github.com/openpubkey/opkssh v0.21.0
 	github.com/openwall/yescrypt-go v1.0.0
 	github.com/osrg/gobgp/v4 v4.11.0
 	github.com/pierrec/lz4/v4 v4.2.0
 	github.com/spf13/cobra v1.10.2
-	github.com/telekom/t-caas-go-library v0.1.8
+	github.com/telekom/t-caas-go-library v0.1.9
 	github.com/ulikunitz/xz v0.5.18
 	github.com/vishvananda/netlink v1.3.1
 	github.com/vishvananda/netns v0.0.5
@@ -34,7 +34,7 @@ require (
 	filippo.io/bigmod v0.1.0 // indirect
 	github.com/awnumar/memcall v0.5.0 // indirect
 	github.com/awnumar/memguard v0.23.0 // indirect
-	github.com/bits-and-blooms/bitset v1.30.1 // indirect
+	github.com/bits-and-blooms/bitset v1.30.3 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
 	github.com/decred/dcrd/dcrec/secp256k1/v4 v4.4.1 // indirect
 	github.com/dgryski/go-farm v0.0.0-20240924180020-3414d57e47da // indirect
@@ -53,11 +53,11 @@ require (
 	github.com/inconshreveable/mousetrap v1.1.0 // indirect
 	github.com/k-sone/critbitgo v1.4.0 // indirect
 	github.com/lestrrat-go/blackmagic v1.0.4 // indirect
-	github.com/lestrrat-go/dsig v1.5.0 // indirect
+	github.com/lestrrat-go/dsig v1.5.1 // indirect
 	github.com/lestrrat-go/dsig-secp256k1 v1.0.0 // indirect
-	github.com/lestrrat-go/httpcc v1.0.1 // indirect
-	github.com/lestrrat-go/httprc/v3 v3.0.6 // indirect
-	github.com/lestrrat-go/jwx/v3 v3.5.1 // indirect
+	github.com/lestrrat-go/httpcc v1.0.2 // indirect
+	github.com/lestrrat-go/httprc/v3 v3.0.7 // indirect
+	github.com/lestrrat-go/jwx/v3 v3.6.1 // indirect
 	github.com/lestrrat-go/option/v2 v2.0.0 // indirect
 	github.com/mdlayher/socket v0.8.0 // indirect
 	github.com/muhlemmer/gu v0.3.1 // indirect
@@ -77,9 +77,9 @@ require (
 	github.com/subosito/gotenv v1.6.0 // indirect
 	github.com/u-root/uio v0.0.0-20240224005618-d2acac8f3701 // indirect
 	github.com/valyala/fastjson v1.6.10 // indirect
-	github.com/yeqown/go-qrcode/v2 v2.3.0 // indirect
+	github.com/yeqown/go-qrcode/v2 v2.3.1 // indirect
 	github.com/yeqown/reedsolomon v1.0.0 // indirect
-	github.com/zitadel/oidc/v3 v3.56.0 // indirect
+	github.com/zitadel/oidc/v3 v3.57.1 // indirect
 	github.com/zitadel/schema v1.3.2 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.2 // indirect
 	go.opentelemetry.io/otel v1.48.0 // indirect
